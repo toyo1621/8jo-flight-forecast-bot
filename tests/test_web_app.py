@@ -1627,7 +1627,7 @@ def test_history_template_includes_flight_name_and_visibility_fallback():
     template = (BASE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
 
     assert "{{ history.date_label }} {{ history.flight_display_name }}" in template
-    assert "/ 視程 {% if history.visibility is not none %}{{ history.visibility }} km{% else %}欠測{% endif %}" in template
+    assert "視程 {% if history.visibility is not none %}{{ history.visibility }} km{% else %}欠測{% endif %}" in template
     assert "{{ model.label }}予報での統計参考値" in template
 
 

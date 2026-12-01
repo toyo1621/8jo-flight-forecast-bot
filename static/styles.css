@@ -811,6 +811,8 @@ footer {
 .history-status { padding: 3px 7px; border-radius: 999px; color: var(--amber); background: rgba(255, 196, 94, .1); font-size: .66rem; }
 .history-status--normal { color: var(--cyan); background: rgba(85, 240, 211, .08); }
 .history-item p, .history-empty { margin: 8px 0 0; color: #fff; font-size: .7rem; line-height: 1.6; }
+.history-weather span { display: inline-block; max-width: 100%; }
+.history-weather span:not(:last-child)::after { content: " /"; }
 
 @media (max-width: 820px) {
   .container { width: min(100% - 28px, 680px); padding-top: 42px; }
@@ -863,8 +865,6 @@ footer {
   .model-probability span { letter-spacing: .02em; }
   .model-risk { grid-template-columns: 1fr; gap: 6px; }
   .about-block { padding: 22px; }
-  .dialog-header, .dialog-section { padding-right: 17px; padding-left: 17px; }
-  .flight-dialog { width: calc(100% - 16px); max-height: 90vh; }
   .access-stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .archive-comparison { grid-template-columns: 1fr; }
   .archive-models { grid-template-columns: 1fr; }
@@ -873,6 +873,43 @@ footer {
   .wind-summary, .wind-matrix-heading { grid-template-columns: 1fr; gap: 8px; }
   .wind-summary h2 { grid-row: auto; }
   .wind-caution { margin-bottom: 36px; }
+}
+
+@media (max-width: 767px), (any-pointer: coarse) and (max-width: 1100px) {
+  .flight-dialog {
+    width: min(92%, 46em);
+    max-width: none;
+    max-height: 84vh;
+    max-height: 84dvh;
+    margin: auto;
+    font-size: var(--flight-detail-text, 1.0625rem);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+  .flight-dialog::backdrop { background: rgba(0, 8, 18, .6); backdrop-filter: blur(2px); }
+  .flight-dialog :is(.dialog-header, .dialog-section) {
+    padding-inline: max(1em, env(safe-area-inset-left)) max(1em, env(safe-area-inset-right));
+  }
+  .dialog-header { gap: .75em; padding-block: max(.75em, env(safe-area-inset-top)) .75em; background: #0d3048; }
+  .dialog-header h3 { font-size: 1.375em; line-height: 1.35; }
+  .dialog-eyebrow, .flight-dialog .weather-grid dt, .flight-dialog .history-status { font-size: .875em; letter-spacing: 0; }
+  .dialog-close { flex: none; font-size: 1.5em; width: 2em; height: 2em; }
+  .dialog-section { padding-block: 1.25em; }
+  .dialog-section:last-child { padding-bottom: max(1.25em, env(safe-area-inset-bottom)); }
+  .dialog-section h4 { font-size: 1.125em; }
+  .flight-dialog :is(.model-source, .warning, .model-risk strong, .model-risk span, .history-summary strong, .history-item p, .history-empty) { font-size: 1em; }
+  .flight-dialog .weather-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flight-dialog .weather-grid dd { font-size: 1.0625em; }
+  .flight-dialog .model-risk { grid-template-columns: 1fr; gap: .25em; }
+  .flight-dialog .history-summary { flex-wrap: wrap; gap: .3em .75em; }
+  .history-weather { display: flex; flex-wrap: wrap; column-gap: .8em; }
+  .history-weather span:not(:last-child)::after { content: none; }
+}
+
+/* Some phone browsers shrink a desktop-width layout to a portrait screen. */
+@media (any-pointer: coarse) and (min-width: 768px) and (max-width: 1100px) and (max-device-width: 600px) and (orientation: portrait) {
+  .flight-dialog { --flight-detail-text: 2.5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
