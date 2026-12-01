@@ -32,7 +32,7 @@
   <meta name="twitter:description" content="{{ page_description }}">
   <title>{{ page_title }}</title>
   <script type="application/ld+json">{{ structured_data|default({})|tojson }}</script>
-  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261201-weekly-3">
+  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261201-flight-detail">
   <script src="{{ asset_prefix }}static/app.js?v=20261201-weekly-3" defer></script>
   <!-- Cloudflare Web Analytics: privacy-first pageview measurement without cookies. -->
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "afc2a7c7ee1a4ab2a9738a04695321b9"}'></script>
@@ -278,7 +278,13 @@
                           <strong>{{ history.date_label }} {{ history.flight_display_name }}</strong>
                           <span class="history-status history-status--{% if history.status in ['運航', '通常', '遅延', '運航(条件付)'] %}normal{% else %}alert{% endif %}">{{ history.status }}{% if history.status_reason %}（{{ history.status_reason }}）{% endif %}</span>
                         </div>
-                        <p>風向 {{ history.wind_direction|round|int }}° / 風速 {{ history.wind_speed }} m/s{% if history.wind_gusts is not none %} / 突風 {{ history.wind_gusts }} m/s{% endif %}{% if history.cloud_cover_low is not none %} / 低層雲量 {{ history.cloud_cover_low|round|int }}%{% endif %} / 視程 {% if history.visibility is not none %}{{ history.visibility }} km{% else %}欠測{% endif %}</p>
+                        <p class="history-weather">
+                          <span>風向 {{ history.wind_direction|round|int }}°</span>
+                          <span>風速 {{ history.wind_speed }} m/s</span>
+                          {% if history.wind_gusts is not none %}<span>突風 {{ history.wind_gusts }} m/s</span>{% endif %}
+                          {% if history.cloud_cover_low is not none %}<span>低層雲量 {{ history.cloud_cover_low|round|int }}%</span>{% endif %}
+                          <span>視程 {% if history.visibility is not none %}{{ history.visibility }} km{% else %}欠測{% endif %}</span>
+                        </p>
                       </article>
                     {% else %}
                       <p class="history-empty">{% if flight.data_count == 0 %}近い過去データがありません。{% else %}表示できる類似実績の明細はありません。{% endif %}</p>
