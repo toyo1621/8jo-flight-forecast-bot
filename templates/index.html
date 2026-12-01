@@ -32,19 +32,18 @@
   <meta name="twitter:description" content="{{ page_description }}">
   <title>{{ page_title }}</title>
   <script type="application/ld+json">{{ structured_data|default({})|tojson }}</script>
-  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261121-compact-home-header-1">
-  <script src="{{ asset_prefix }}static/app.js?v=20260619-1" defer></script>
+  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261201-weekly-3">
+  <script src="{{ asset_prefix }}static/app.js?v=20261201-weekly-3" defer></script>
   <!-- Cloudflare Web Analytics: privacy-first pageview measurement without cookies. -->
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "afc2a7c7ee1a4ab2a9738a04695321b9"}'></script>
 </head>
-<body>
+<body{% if page_variant == "home" %} class="home-view"{% endif %}>
   {% set low_threshold = low_probability_threshold|default(60)|round|int %}
   {% set access_stats = access_stats|default({"days": [], "generated_at": None, "status": "unavailable"}) %}
   {% set access_stats_status = access_stats.status|default("available" if access_stats.days else "unavailable") %}
   {% set today = today_day|default(None, true) %}
-  {% if today and page_variant != "date" %}
-    {% set today = dict(today, flights=today.flights|rejectattr('calculation_status', 'equalto', 'expired')|list) %}
-  {% endif %}
+  {% set is_home = page_variant == "home" %}
+  {% set board_days = board.near if is_home else days %}
   <main class="container{% if page_variant == "date" %} container--minimal{% else %} container--home{% endif %}">
     <header class="header{% if page_variant == "date" %} header--minimal{% else %} header--home{% endif %}">
       {% if page_variant == "date" %}
@@ -72,6 +71,7 @@
       {% endif %}
     </header>
 
+    {% if not is_home %}
     <section class="today-summary" aria-labelledby="today-summary-title">
       {% if today %}
         <div class="today-summary-header">
@@ -135,33 +135,6 @@
         <p class="today-empty">予報データがないため、公式の運航情報をご確認ください。</p>
       {% endif %}
     </section>
-
-    {% if page_variant != "date" and days|length > 1 %}
-      <nav class="forecast-index" aria-labelledby="forecast-index-title">
-        <div>
-          <p class="summary-kicker">FORECAST DAYS</p>
-          <h2 id="forecast-index-title">予報日を選ぶ</h2>
-        </div>
-        <div class="forecast-index-links">
-          {% for day in days %}
-            <a href="#date-{{ day.date }}">{{ day.date_label }}<span>({{ day.weekday }})</span></a>
-          {% endfor %}
-        </div>
-      </nav>
-    {% endif %}
-
-    {% if page_variant != "date" and flight_pages %}
-      <nav class="forecast-index" aria-labelledby="flight-index-title">
-        <div>
-          <p class="summary-kicker">FLIGHT GUIDE</p>
-          <h2 id="flight-index-title">便ごとの運航目安と過去実績</h2>
-        </div>
-        <div class="forecast-index-links">
-          {% for page in flight_pages %}
-            <a href="flights/{{ page.number|lower }}/">{{ page.number }}<span>({{ page.position }}便・{{ page.arrival_time }}着)</span></a>
-          {% endfor %}
-        </div>
-      </nav>
     {% endif %}
 
     {% if error %}
@@ -170,18 +143,30 @@
     {% for notice in notices %}
       <p class="error error--notice" role="status">{{ notice }}</p>
     {% endfor %}
-
+    {% if is_home %}
+    <section class="forecast-board" aria-labelledby="forecast-board-title" data-forecast-board data-reference-date="{{ board.reference_date }}">
+      <div class="forecast-board__header">
+        <h2 id="forecast-board-title">便ごとの運航目安</h2>
+        <a class="official-link" href="https://www.ana.co.jp/fs/dom/jp/" target="_blank" rel="noopener noreferrer">ANA公式の運航状況</a>
+      </div>
+      {% if not board_days %}
+        <p class="today-empty">運航目安を取得できません。公式の運航情報をご確認ください。</p>
+      {% endif %}
+    {% endif %}
     <div class="days">
-      {% for day in days %}
+      {% for day in board_days %}
         <section class="day" id="date-{{ day.date }}">
           <div class="day-heading">
             <div class="day-title">
-              <h2><time datetime="{{ day.date }}">{{ day.date_label }} <span>({{ day.weekday }})</span></time></h2>
-              {% if page_variant != "date" %}
-                <a class="day-share-link" href="forecast/{{ day.date }}/">この日のページを共有</a>
+              {% if is_home %}
+                <h3><span class="forecast-board__relative" data-forecast-relative hidden>{{ day.relative_label }}</span> <time datetime="{{ day.date }}">{{ day.date_label }}（{{ day.weekday }}）</time>の3便</h3>
+              {% else %}
+                <h2><time datetime="{{ day.date }}">{{ day.date_label }} <span>({{ day.weekday }})</span></time></h2>
               {% endif %}
             </div>
-            {% if day.confidence.grade %}
+            {% if is_home %}
+              {% if has_date_pages and not day.missing_day %}<a class="day-share-link" href="forecast/{{ day.date }}/">日別ページ</a>{% endif %}
+            {% elif day.confidence.grade %}
               <div class="confidence confidence--{{ day.confidence.grade|lower }}">
                 <span>予報シナリオの一致度</span>
                 <strong>{{ day.confidence.grade }}</strong>
@@ -202,14 +187,12 @@
               <a href="{{ day.service_announcement.source_url }}" target="_blank" rel="noopener noreferrer">ANA公式で確認</a>
             </aside>
           {% endif %}
-          {% if day.confidence.source in ["ensemble", "ensemble_partial"] %}
-            <p class="confidence-note">モデル別 {{ day.confidence.available_models|join("・") }} / 有効{{ day.confidence.valid_member_count }}・期待{{ day.confidence.expected_member_count }}通り / 最大{{ day.confidence.spread }}pt{% if day.confidence.caution %}。{{ day.confidence.caution }}{% endif %}</p>
-            <p class="confidence-note confidence-note--models">{% for model_name, model in day.confidence.models.items() %}{{ model.label }}: {{ model.valid_member_count }}/{{ model.expected_member_count }}通り{% if model.spread is not none %}・{{ model.spread }}pt{% endif %}{% if not loop.last %} / {% endif %}{% endfor %}</p>
-          {% else %}
-            <p class="confidence-note">{{ day.confidence.caution|default("アンサンブル予報が不足しているため評価不可です。", true) }}（{{ day.confidence.lead_days }}日先）</p>
-          {% endif %}
+          {% if not is_home %}{% include "_forecast_confidence_notes.html" %}{% endif %}
           <div class="flights">
             {% for flight in day.flights %}
+              {% if is_home %}
+                {% include "_forecast_board_flight.html" %}
+              {% else %}
               <article id="flight-{{ day.date }}-{{ flight.raw_number }}" class="flight{% if flight.is_low_probability %} flight--low-probability{% endif %}{% if flight.service_announcement and flight.service_announcement.status == 'cancelled' %} flight--service-cancelled{% endif %}" role="button" tabindex="0" aria-haspopup="dialog" data-dialog="detail-{{ day.date }}-{{ flight.raw_number }}">
                 <div class="flight-meta">
                   <p class="flight-number">{{ flight.number }}</p>
@@ -238,17 +221,27 @@
                 {% endif %}
                 <span class="detail-hint">詳しく見る(運航実績・気象情報)</span>
               </article>
-              <dialog class="flight-dialog" id="detail-{{ day.date }}-{{ flight.raw_number }}">
+              {% endif %}
+              {% if not is_home or flight.calculation_status != "expired" %}
+              <dialog class="flight-dialog" id="detail-{{ day.date }}-{{ flight.raw_number }}" aria-labelledby="detail-title-{{ day.date }}-{{ flight.raw_number }}">
                 <div class="dialog-header">
                   <div>
                     <p class="dialog-eyebrow">{{ day.date_label }} {{ flight.time }} 着</p>
-                    <h3>{{ flight.number }} の詳細</h3>
+                    <h3 id="detail-title-{{ day.date }}-{{ flight.raw_number }}">{{ flight.number }} の詳細</h3>
                   </div>
                   <button class="dialog-close" type="button" aria-label="閉じる">×</button>
                 </div>
                 <section class="dialog-section">
                   <h4>予報気象情報</h4>
                   <p class="model-source">主予報: 気象庁(JMA) GSM・MSMモデル (Open-Meteo経由)</p>
+                  {% if flight.service_announcement and flight.service_announcement.status == "cancelled" %}
+                    <p class="warning">公式発表：欠航。以下の参考スコアは運航決定を示すものではありません。</p>
+                  {% endif %}
+                  {% if flight.calculation_status not in ["available", "expired"] %}
+                    <p class="warning">{{ flight.calculation_unavailable_reason or flight.warning_msg or "算出できない理由の記録はありません。" }}</p>
+                  {% elif flight.calculation_status == "available" and flight.warning_msg and flight.warning_msg not in ["なし", "特になし"] %}
+                    <p class="warning">{{ flight.warning_msg }}</p>
+                  {% endif %}
                   <dl class="weather-grid">
                     <div><dt>風向</dt><dd>{% if flight.wind_direction is defined and flight.wind_direction is not none %}{{ flight.wind_direction_label }} {{ flight.wind_direction|round|int }}°{% else %}欠測{% endif %}</dd></div>
                     <div><dt>風速</dt><dd>{% if flight.wind_speed is defined and flight.wind_speed is not none %}{{ flight.wind_speed }} m/s{% else %}欠測{% endif %}</dd></div>
@@ -258,7 +251,7 @@
                     <div><dt>降水量</dt><dd>{% if flight.precipitation is defined and flight.precipitation is not none %}{{ flight.precipitation }} mm/h{% else %}欠測{% endif %}</dd></div>
                     <div><dt>気圧</dt><dd>{% if flight.pressure_msl is defined and flight.pressure_msl is not none %}{{ flight.pressure_msl }} hPa{% else %}欠測{% endif %}</dd></div>
                     <div><dt>主予報(JMA)での統計参考値（運航参考スコア）</dt><dd>{% if flight.calculation_status == "available" %}<span class="{% if flight.service_announcement and flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}"><span class="probability-inline-symbol">{{ '×' if flight.service_announcement and flight.service_announcement.status == 'cancelled' else flight.probability_symbol }}</span>{{ flight.probability }} / 100</span>{% else %}{{ '予測表示終了' if flight.calculation_status == 'expired' else '算出不可' }}{% endif %}</dd></div>
-                    <div><dt>過去実績の集計対象</dt><dd>対象3便共通 / {{ flight.data_count }}件</dd></div>
+                    <div><dt>過去実績の集計対象</dt><dd>対象3便共通 / {% if flight.data_count is number %}{{ flight.data_count }}件{% else %}件数不明{% endif %}</dd></div>
                     <div><dt>実績の選定条件</dt><dd>対象3便共通・{% if flight.history_selection is defined %}{{ flight.history_selection.label }}{% if flight.history_selection.expanded %}（実績不足のため条件を拡大）{% endif %}{% else %}条件記録なし{% endif %}</dd></div>
                     {% for model in flight.model_probabilities %}
                       <div><dt>{{ model.label }}予報での統計参考値（運航参考スコア）</dt><dd><span class="{% if flight.service_announcement and flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}"><span class="probability-inline-symbol">{{ '×' if flight.service_announcement and flight.service_announcement.status == 'cancelled' else model.symbol }}</span>{{ model.probability }} / 100</span></dd></div>
@@ -288,16 +281,45 @@
                         <p>風向 {{ history.wind_direction|round|int }}° / 風速 {{ history.wind_speed }} m/s{% if history.wind_gusts is not none %} / 突風 {{ history.wind_gusts }} m/s{% endif %}{% if history.cloud_cover_low is not none %} / 低層雲量 {{ history.cloud_cover_low|round|int }}%{% endif %} / 視程 {% if history.visibility is not none %}{{ history.visibility }} km{% else %}欠測{% endif %}</p>
                       </article>
                     {% else %}
-                      <p class="history-empty">近い過去データがありません。</p>
+                      <p class="history-empty">{% if flight.data_count == 0 %}近い過去データがありません。{% else %}表示できる類似実績の明細はありません。{% endif %}</p>
                     {% endfor %}
                   </div>
                 </section>
               </dialog>
+              {% endif %}
             {% endfor %}
           </div>
+          {% if is_home %}
+            {% if not day.flights %}
+              <p class="today-empty">この日の運航目安を取得できません。</p>
+            {% else %}
+              <details class="forecast-board__ensemble">
+                <summary>予報シナリオの一致度 <strong>{{ day.confidence.grade or "評価不可" }}</strong></summary>
+                {% include "_forecast_confidence_notes.html" %}
+              </details>
+            {% endif %}
+          {% endif %}
         </section>
       {% endfor %}
     </div>
+    {% if is_home %}
+      {% if board.week %}{% include "_forecast_week.html" %}{% endif %}
+      <div class="forecast-board__footer">
+        <p>参考スコアは運航確率ではありません。最新の運航状況はANA公式でご確認ください。</p>
+        <a href="https://www.islandaccess.metro.tokyo.lg.jp/traffic/hachijojima/" target="_blank" rel="noopener noreferrer">東京都の運航状況</a>
+      </div>
+    </section>
+    {% if flight_pages %}
+      <nav class="forecast-index" aria-labelledby="flight-index-title">
+        <h2 id="flight-index-title">便ごとの運航目安と過去実績</h2>
+        <div class="forecast-index-links">
+          {% for page in flight_pages %}
+            <a href="flights/{{ page.number|lower }}/">{{ page.number }}<span>({{ page.position }}便・{{ page.arrival_time }}着)</span></a>
+          {% endfor %}
+        </div>
+      </nav>
+    {% endif %}
+    {% endif %}
 
     <section class="about" aria-labelledby="about-title">
       <h2 id="about-title">このサイトについて</h2>
@@ -322,8 +344,8 @@
           <li>GFS・ECMWFを混ぜずにモデル別のmember数、欠測率、10〜90パーセンタイル幅を計算し、利用可能モデルの最悪値を予報シナリオの一致度A〜Eとして表示します。必要数に届かない場合は評価不可です。</li>
           <li>日本周辺の短期予報を重視してJMAを主予報とし、GFS・ECMWFも残してモデルごとの見方の違いを比較できるようにしています。</li>
           <li>台風接近リスクは、<a href="https://8jo-typhoon-ensemble.toyo1621.workers.dev/?source=jma" rel="noreferrer">八丈島・東京方面 台風影響目安</a>の飛行機向け影響度を使います。注意度lowは補正なし、medium・high・severeをリスク小・中・大として、参考スコアに0.9・0.8・0.7を掛けます。</li>
-          <li>便カードと詳細画面の比較欄にはGFS・ECMWF・JMAを併記します。JMA欄は主予報と同じ値です。</li>
-          <li>運航参考スコア{{ low_threshold }}未満の便はオレンジで表示し、当日便は到着予定時刻の30分後を過ぎるとトップページから非表示にします。結果は「過去の予測と結果」で確認できます。</li>
+          <li>便の詳細画面の比較欄にはGFS・ECMWF・JMAを併記します。JMA欄は主予報と同じ値です。</li>
+          <li>運航参考スコア{{ low_threshold }}未満の便はオレンジで表示し、当日便は到着予定時刻の30分後を過ぎると「予測表示終了」とします。結果は「過去の予測と結果」で確認できます。</li>
         </ol>
         <p>GitHub Actionsで日中は1時間ごと、夜間は3時間ごとの再計算を予定しています。実行や公開反映が遅れる場合があるため、画面上の取得時刻も確認してください。</p>
       </article>

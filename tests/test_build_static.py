@@ -59,8 +59,8 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     home = (tmp_path / "index.html").read_text()
     result = (tmp_path / "forecast/2026-09-06/index.html").read_text()
     history = (tmp_path / "history/index.html").read_text()
-    assert 'id="date-2026-09-06"' not in home
-    assert "予測表示終了" not in home
+    assert home.count('id="date-2026-09-06"') == 1
+    assert home.count('class="forecast-tile__empty">予測表示終了') == 3
     assert 'href="wind/">風向・風速別の欠航傾向</a>' in home
     assert 'href="visibility/">視程・低層雲量・降水量別の欠航傾向</a>' in home
     assert home.index('class="about"') < home.index('class="analysis-links"') < home.index('<footer>')
@@ -127,7 +127,7 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     assert 'rel="canonical"' in html
     assert "<title>八丈島の飛行機運航目安｜羽田便の天気・過去実績</title>" in html
     assert '<h1>八丈島便 運航の目安</h1>' in html
-    assert html.index('class="today-summary"') < html.index('class="forecast-index"')
+    assert html.index('data-forecast-board') < html.index('class="forecast-index"')
     assert html.index('class="about"') < html.index('class="analysis-links"') < html.index('<footer>')
     assert (
         '<meta name="google-site-verification" '
@@ -375,7 +375,9 @@ def test_build_site_writes_shareable_date_pages(tmp_path):
     rows = [{"snapshot_id": "snapshot-1", "code_version": "sha", "config_version": "cfg"}]
     with (
         patch("flight_forecast.build_static.load_forecast_bundle", return_value=bundle),
-        patch("flight_forecast.build_static.build_daily_forecasts", return_value=[day]),
+        patch("flight_forecast.build_static.build_daily_forecasts", return_value=[
+            day, {**day, "date": "2026-09-01", "date_label": "9/1"},
+        ]),
         patch("flight_forecast.build_static.build_prediction_snapshot_rows", return_value=rows),
         patch("flight_forecast.build_static.save_prediction_snapshots", return_value=1),
         patch("flight_forecast.build_static.save_prediction_publication_candidates", return_value=1),
@@ -406,6 +408,9 @@ def test_build_site_writes_shareable_date_pages(tmp_path):
     assert "https://toyo1621.github.io/8jo-flight-forecast-bot/forecast/2026-08-25/" in (
         tmp_path / "sitemap.xml"
     ).read_text(encoding="utf-8")
+    assert (tmp_path / "forecast/2026-09-01/index.html").exists()
+    assert "forecast/2026-09-01/" in (tmp_path / "sitemap.xml").read_text()
+    assert "2026-09-01" not in (tmp_path / "index.html").read_text()
 
 
 def test_build_site_publishes_only_previous_two_months_of_history(tmp_path):
