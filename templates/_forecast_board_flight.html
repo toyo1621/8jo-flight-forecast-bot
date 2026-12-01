@@ -1,0 +1,41 @@
+{% set cancelled = flight.service_announcement and flight.service_announcement.status == 'cancelled' %}
+{% set available = flight.calculation_status == 'available' %}
+{% set expired = flight.calculation_status == 'expired' %}
+{% set dialog_id = 'detail-' ~ day.date ~ '-' ~ flight.raw_number %}
+<article class="forecast-tile{% if cancelled %} forecast-tile--cancelled{% elif flight.is_low_probability %} forecast-tile--low{% endif %}" id="flight-{{ day.date }}-{{ flight.raw_number }}">
+  <div class="forecast-tile__identity">
+    <h4>{{ flight.number }}</h4>
+    <p>{{ flight.time }} <span>着</span></p>
+  </div>
+  <div class="forecast-tile__result">
+    {% if flight.service_announcement %}
+      <p class="forecast-tile__official">公式発表：{{ flight.service_announcement.flight_label }}</p>
+    {% endif %}
+    <p class="forecast-tile__label">運航参考スコア</p>
+    {% if available %}
+      <p class="forecast-tile__score score-value{% if cancelled %} score-value--cancelled{% endif %}">
+        <span class="probability-symbol">{{ '×' if cancelled else flight.probability_symbol }}</span><strong>{{ flight.probability }}</strong><span class="score-unit">/ 100</span>
+      </p>
+    {% else %}
+      <p class="forecast-tile__empty">{{ '予測表示終了' if expired else '算出不可' }}</p>
+    {% endif %}
+  </div>
+  {% set warning = flight.warning_msg|default('', true) %}
+  {% set has_warning = warning and warning not in ['なし', '特になし'] %}
+  <div class="forecast-tile__footer">
+    {% if available and not cancelled %}
+      <p{% if has_warning %} class="forecast-tile__warning"{% endif %}>
+        {% if has_warning %}
+          {% set items = warning.split('、') %}
+          {{ items[0].split('(')[0].split('（')[0]|trim }}{% if items|length > 1 %} ほか{% endif %}
+        {% else %}気象リスクの注意なし{% endif %}
+      </p>
+    {% elif not available and not expired %}
+      <p>気象・過去実績を確認</p>
+    {% endif %}
+    {% if not expired %}
+      <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="{{ dialog_id }}" aria-label="{{ flight.number }}の詳細" data-dialog="{{ dialog_id }}">便の詳細</button>
+      {% if has_date_pages %}<noscript><a class="day-share-link" href="forecast/{{ day.date }}/#flight-{{ day.date }}-{{ flight.raw_number }}">日別予報</a></noscript>{% endif %}
+    {% endif %}
+  </div>
+</article>

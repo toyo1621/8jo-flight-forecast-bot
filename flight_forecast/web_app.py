@@ -54,7 +54,7 @@ from flight_forecast.forecast_engine import (
 )
 from flight_forecast.history_selection import valid_wind
 from flight_forecast.presentation import (
-    active_forecast_days,
+    build_forecast_board,
     decorate_flight_for_display,
 )
 from flight_forecast.service_announcements import service_announcement
@@ -752,20 +752,15 @@ def create_app(now_fn=None):
     def index():
         error = None
         days = []
-        today_day = None
         updated_at = None
+        current_time = now_fn().astimezone(JST)
         try:
-            current_time = now_fn()
             bundle = load_forecast_bundle(app.logger)
             days = build_daily_forecasts(
                 bundle["weather"],
                 bundle["ensembles"],
                 current_time=current_time,
                 typhoon_impacts_by_date=bundle["typhoon_impacts"],
-            )
-            today_day = next(
-                (day for day in days if day.get("date") == current_time.date().isoformat()),
-                None,
             )
             notices = bundle["notices"]
             updated_at = format_forecast_timestamp(bundle.get("data_updated_at"))
@@ -776,8 +771,7 @@ def create_app(now_fn=None):
 
         return render_template(
             "index.html",
-            days=active_forecast_days(days),
-            today_day=today_day if not error else None,
+            board=build_forecast_board(days if not error else [], current_time.date()),
             error=error,
             updated_at=updated_at or "取得できません",
             notices=notices,

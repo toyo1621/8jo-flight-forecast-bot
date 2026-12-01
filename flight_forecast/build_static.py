@@ -26,7 +26,7 @@ from flight_forecast.prediction_provenance import (
     build_prediction_snapshot_rows,
     runtime_prediction_identity,
 )
-from flight_forecast.presentation import active_forecast_days
+from flight_forecast.presentation import active_forecast_days, build_forecast_board
 from flight_forecast.visibility_statistics import build_visibility_cancellation_summary
 from flight_forecast.web_app import (
     BASE_DIR,
@@ -227,7 +227,6 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     access_stats = load_access_stats()
     updated_at = format_forecast_timestamp(bundle.get("data_updated_at")) or "取得時刻不明"
     current_days = [day for day in days if day["date"] >= today_iso]
-    today_day = next((day for day in current_days if day["date"] == today_iso), None)
     display_days = active_forecast_days(current_days)
     date_pages = [
         (
@@ -304,7 +303,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     with app.app_context():
         html = render_template(
             "index.html",
-            days=display_days,
+            board=build_forecast_board(current_days, today),
             error=None,
             updated_at=updated_at,
             notices=bundle["notices"],
@@ -317,7 +316,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             page_heading="八丈島便 運航の目安",
             page_variant="home",
             asset_prefix="",
-            today_day=today_day,
+            has_date_pages=True,
             artifact_id=artifact_id,
             forecast_generated_at=generated_at,
             forecast_code_version=identity["code_version"],

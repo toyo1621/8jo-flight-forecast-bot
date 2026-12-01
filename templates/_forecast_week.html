@@ -1,0 +1,72 @@
+<section class="forecast-week" aria-labelledby="forecast-week-title">
+  <div class="forecast-week__heading">
+    <h3 id="forecast-week-title"><span data-forecast-relative hidden>3〜7日先の早見表</span><span data-forecast-absolute>{{ board.week[0].date_label }}〜{{ board.week[-1].date_label }}の早見表</span></h3>
+    <span>運航参考スコア / 100</span>
+  </div>
+  <div class="week-grid week-columns" aria-hidden="true">
+    <span>日付</span>
+    {% for spec in board.schedule %}
+      <span><b>{{ loop.index }}便</b><small>{{ spec.time }} 着</small></span>
+    {% endfor %}
+    <span>根拠</span>
+  </div>
+  {% for day in board.week %}
+    <details class="week-day" id="date-{{ day.date }}" data-week-day>
+      <summary class="week-grid">
+        <time datetime="{{ day.date }}">{{ day.date_label }}<small>（{{ day.weekday }}）</small></time>
+        {% for slot in day.slots %}
+          {% set flight = slot.flight %}
+          {% set cancelled = flight and flight.service_announcement and flight.service_announcement.status == 'cancelled' %}
+          <span class="week-value{% if cancelled or not flight or flight.calculation_status != 'available' %} week-value--muted{% elif flight.is_low_probability %} week-value--low{% endif %}">
+            <span class="visually-hidden">{{ loop.index }}便 {{ slot.spec.time }} 着：</span>
+            {%- if cancelled %}<span class="week-status"><span class="visually-hidden">公式発表：</span>欠航</span>
+            {%- elif flight and flight.calculation_status == 'available' %}<span class="week-symbol" aria-hidden="true">{{ flight.probability_symbol }}</span>{{ flight.probability }}
+            {%- else %}<span class="week-status">{{ '未取得' if not flight else ('表示終了' if flight.calculation_status == 'expired' else '算出不可') }}</span>
+            {%- endif %}
+          </span>
+        {% endfor %}
+        <span class="week-toggle"><span class="visually-hidden">3便の算出根拠</span><span class="week-toggle__word" aria-hidden="true">根拠</span><i aria-hidden="true"></i></span>
+      </summary>
+      <div class="week-evidence">
+        <h4>{{ day.date_label }}（{{ day.weekday }}）の算出根拠</h4>
+        {% if day.service_announcement %}
+          <p class="week-evidence__notice"><strong>{{ day.service_announcement.label }}</strong>　{{ day.service_announcement.message }} <a href="{{ day.service_announcement.source_url }}">ANA公式で確認</a></p>
+        {% endif %}
+        {% if not day.flights %}
+          <p class="week-empty">この日は3便とも予報データが未取得です。欠航を示すものではありません。</p>
+        {% else %}
+        <div class="week-evidence__flights">
+          {% for slot in day.slots %}
+            {% set flight = slot.flight %}
+            <section class="week-proof" id="flight-{{ day.date }}-{{ slot.spec.number }}" aria-labelledby="proof-{{ day.date }}-{{ slot.spec.number }}">
+              <h5 id="proof-{{ day.date }}-{{ slot.spec.number }}">{{ loop.index }}便 <span>{{ slot.spec.number }} · {{ slot.spec.time }} 着</span></h5>
+              {% if flight %}
+                {% set available = flight.calculation_status == 'available' %}
+                {% set cancelled = flight.service_announcement and flight.service_announcement.status == 'cancelled' %}
+                {% if cancelled %}<p class="week-proof__official">公式発表：{{ flight.service_announcement.flight_label }}</p>{% endif %}
+                <dl>
+                  <div><dt>参考スコア</dt><dd class="week-value{% if cancelled or not available %} week-value--muted{% elif flight.is_low_probability %} week-value--low{% endif %}">{% if available %}{{ '×' if cancelled else flight.probability_symbol }} {{ flight.probability }} / 100{% else %}{{ '予測表示終了' if flight.calculation_status == 'expired' else '算出不可' }}{% endif %}</dd></div>
+                  <div><dt>類似実績</dt><dd>{% if flight.data_count is number %}{{ flight.data_count }}件{% else %}件数不明{% endif %}{% if flight.base_probability is number %}（基礎値 {{ flight.base_probability }}）{% endif %}</dd></div>
+                  {% if available %}
+                    <div><dt>適用係数</dt><dd class="week-factors">{% for factor in slot.factors %}<span>{{ factor }}</span> {% else %}{{ '気象補正なし' if flight.weather_factors is mapping else '記録なし' }}{% endfor %}</dd></div>
+                  {% endif %}
+                </dl>
+                {% if not available %}
+                  <p class="week-proof__reason">{{ flight.calculation_unavailable_reason or flight.warning_msg or '算出できない理由の記録はありません。' }}</p>
+                {% elif flight.warning_msg and flight.warning_msg not in ['なし', '特になし'] %}
+                  <p class="week-proof__reason">{{ flight.warning_msg }}</p>
+                {% endif %}
+                {% if has_date_pages and flight.calculation_status != 'expired' %}
+                  <a class="week-proof__link" href="forecast/{{ day.date }}/#flight-{{ day.date }}-{{ slot.spec.number }}" aria-label="{{ day.date_label }} {{ loop.index }}便の気象・過去実績の詳細">気象・過去実績の詳細<span aria-hidden="true"> ›</span></a>
+                {% endif %}
+              {% else %}
+                <p>この便の予報データを取得できていません。</p>
+              {% endif %}
+            </section>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </details>
+  {% endfor %}
+</section>

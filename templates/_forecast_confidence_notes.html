@@ -1,0 +1,6 @@
+{% if day.confidence.source in ["ensemble", "ensemble_partial"] %}
+  <p class="confidence-note">モデル別 {{ day.confidence.available_models|join("・") }} / 有効{{ day.confidence.valid_member_count }}・期待{{ day.confidence.expected_member_count }}通り / 最大{{ day.confidence.spread }}pt{% if day.confidence.caution %}。{{ day.confidence.caution }}{% endif %}</p>
+  <p class="confidence-note confidence-note--models">{% for model_name, model in day.confidence.models.items() %}{{ model.label }}: {{ model.valid_member_count }}/{{ model.expected_member_count }}通り{% if model.spread is not none %}・{{ model.spread }}pt{% endif %}{% if not loop.last %} / {% endif %}{% endfor %}</p>
+{% else %}
+  <p class="confidence-note">{{ day.confidence.caution|default("アンサンブル予報が不足しているため評価不可です。", true) }}（{{ day.confidence.lead_days }}日先）</p>
+{% endif %}

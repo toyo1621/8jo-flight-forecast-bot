@@ -1,10 +1,59 @@
-from flight_forecast.app_config import LOW_PROBABILITY_THRESHOLD, probability_symbol
+import math
+from datetime import timedelta
+
+from flight_forecast.app_config import (
+    FLIGHTS,
+    LOW_PROBABILITY_THRESHOLD,
+    probability_symbol,
+)
 
 MODEL_PROBABILITY_DISPLAY = (
     ("gfs_probability", "gfs_risk", "GFS", "static/flags/us.svg", "US"),
     ("ecmwf_probability", "ecmwf_risk", "ECMWF", "static/flags/eu.svg", "EU"),
     ("jma_probability", "jma_risk", "JMA", "static/flags/jp.svg", "JP"),
 )
+
+WEATHER_FACTOR_LABELS = {
+    "visibility": "視程", "southerly": "南風", "wind": "強風",
+    "gust": "突風", "low_cloud": "低層雲", "precipitation": "降水",
+}
+
+
+def score_factor_labels(weather_factors, typhoon_factor=None):
+    factors = [(WEATHER_FACTOR_LABELS.get(k, k), v) for k, v in (weather_factors or {}).items()]
+    return [
+        f"{label} ×{value:g}" for label, value in [*factors, ("台風", typhoon_factor)]
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    ]
+
+
+def build_forecast_board(days, today):
+    near, week = [], []
+    board = {"reference_date": today.isoformat(), "near": near, "week": week, "schedule": FLIGHTS}
+    by_date = {day["date"]: day for day in days}
+    dates = [today + timedelta(days=offset) for offset in range(8)]
+    if not any(date.isoformat() in by_date for date in dates):
+        return board
+    for offset, date in enumerate(dates):
+        key = date.isoformat()
+        day = by_date.get(key) or {
+            "date": key, "date_label": f"{date.month}/{date.day}", "weekday": "月火水木金土日"[date.weekday()],
+            "flights": [], "missing_day": True,
+        }
+        if offset <= 2:
+            near.append({**day, "relative_label": ("今日", "明日", "明後日")[offset]})
+        else:
+            by_number = {f["raw_number"]: f for f in day["flights"]}
+            slots = []
+            for spec in FLIGHTS:
+                flight = by_number.get(spec["number"])
+                labels = score_factor_labels(
+                    flight.get("weather_factors"),
+                    flight.get("typhoon_factor") if flight.get("typhoon_adjustment_status") == "applied" else None,
+                ) if flight else []
+                slots.append({"spec": spec, "flight": flight, "factors": labels})
+            week.append({**day, "slots": slots})
+    return board
 
 
 def probability_tone(value):
@@ -45,6 +94,8 @@ def decorate_flight_for_display(flight):
             }
         )
     return decorated
+
+
 def active_forecast_days(days):
     """Filter display-ended flights without changing the saved calculation."""
     result = []

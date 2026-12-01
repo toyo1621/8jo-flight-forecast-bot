@@ -19,6 +19,7 @@ from flight_forecast.forecast_engine import (
 )
 from flight_forecast.presentation import (
     active_forecast_days,
+    build_forecast_board,
     decorate_flight_for_display,
 )
 from flight_forecast.web_app import (
@@ -137,8 +138,7 @@ def test_announced_cancellations_keep_scores_and_mark_all_three_flights(day, wee
     with app.test_request_context("/"):
         body = render_template(
             "index.html",
-            days=days,
-            today_day=None,
+            board=build_forecast_board(days, date(2026, 9, day)),
             error=None,
             updated_at="2026/09/18 12:00",
         )
@@ -148,12 +148,12 @@ def test_announced_cancellations_keep_scores_and_mark_all_three_flights(day, wee
     assert body.count("欠航（発表済み）") == 4
     assert body.count("72.0") >= 3
     assert "参考スコアは予測値として残しています。" in body
-    assert body.count('class="score-value score-value--cancelled"') == 3
+    assert body.count('class="forecast-tile__score score-value score-value--cancelled"') == 3
     assert body.count('<span class="probability-symbol">×</span>') == 3
     assert body.count('<span class="probability-inline-symbol">×</span>') >= 3
     assert '<span class="probability-inline-symbol">△</span>' not in body
     assert '<span class="probability-inline-symbol">〇</span>' not in body
-    assert "flight--service-cancelled" in body
+    assert "forecast-tile--cancelled" in body
     stylesheet = (BASE_DIR / "static" / "styles.css").read_text(encoding="utf-8")
     assert "text-decoration: line-through" not in stylesheet
 
@@ -183,10 +183,11 @@ def test_partial_cancellation_keeps_first_flight_and_all_prediction_scores():
     assert flights[0]["service_announcement"] is None
     assert all(flight["service_announcement"]["status"] == "cancelled" for flight in flights[1:])
     with app.test_request_context("/"):
-        body = render_template("index.html", days=days, today_day=None, error=None, updated_at="2026/10/06 07:00")
+        body = render_template("index.html", board=build_forecast_board(days, date(2026, 10, 6)),
+                               error=None, updated_at="2026/10/06 07:00")
     assert "2便・3便欠航（発表済み）" in body
     assert "全便欠航" not in body
-    assert body.count('class="score-value score-value--cancelled"') == 2
+    assert body.count('class="forecast-tile__score score-value score-value--cancelled"') == 2
     assert body.count('<span class="probability-symbol">×</span>') == 2
     assert body.count('<span class="probability-symbol">△</span>') == 1
 
@@ -643,21 +644,20 @@ def test_today_flight_is_explicitly_marked_after_arrival_plus_30_minutes():
     assert days[0]["flights"][1]["calculation_status"] == "available"
 
 
-def test_ended_flights_are_hidden_on_home_but_retained_in_source():
+def test_ended_flights_keep_their_home_slot_without_scores_or_dialogs():
     days = build_daily_forecasts(
         SAMPLE_WEATHER, current_time=datetime(2026, 6, 20, 22, 0, tzinfo=JST)
     )
     with app.app_context():
         body = render_template(
-            "index.html", days=active_forecast_days(days), today_day=days[0], error=None,
+            "index.html", board=build_forecast_board(days, date(2026, 6, 20)), error=None,
             updated_at="2026/06/20 22:00",
         )
-    assert "本日の予測表示は終了しました" in body
-    assert 'id="flight-2026-06-20-ANA1891"' not in body
-    assert 'href="#date-2026-06-20"' not in body
-    assert len(days[0]["flights"]) == 3
-    assert "予測表示終了" not in body
-    assert 'class="probability-unavailable"' not in body
+    assert body.count('class="forecast-tile__empty">予測表示終了') == 3
+    assert 'id="flight-2026-06-20-ANA1891"' in body
+    assert 'id="date-2026-06-20"' in body
+    assert 'class="forecast-tile__score' not in body
+    assert 'id="detail-2026-06-20-ANA1891"' not in body
 
 
 def test_active_forecasts_keep_missing_and_future_flights():
@@ -1020,9 +1020,10 @@ def test_deterministic_risk_summary_keeps_jma_risk_labels():
 
 def test_confidence_note_uses_short_wording():
     template = (BASE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
+    notes = (BASE_DIR / "templates" / "_forecast_confidence_notes.html").read_text(encoding="utf-8")
 
     assert "予報シナリオの一致度" in template
-    assert "{{ day.confidence.valid_member_count }}・期待{{ day.confidence.expected_member_count }}通り" in template
+    assert "{{ day.confidence.valid_member_count }}・期待{{ day.confidence.expected_member_count }}通り" in notes
 
 
 def test_mobile_css_prevents_horizontal_overflow():
@@ -1048,12 +1049,12 @@ def test_template_includes_quick_guide_for_non_experts():
     assert ".quick-guide" in stylesheet
 
 
-def test_template_includes_forecast_day_index():
+def test_template_includes_forecast_flight_index():
     template = (BASE_DIR / "templates" / "index.html").read_text(encoding="utf-8")
     stylesheet = (BASE_DIR / "static" / "styles.css").read_text(encoding="utf-8")
 
     assert 'class="forecast-index"' in template
-    assert 'href="#date-{{ day.date }}"' in template
+    assert 'href="flights/{{ page.number|lower }}/"' in template
     assert ".forecast-index-links" in stylesheet
 
 
@@ -1118,11 +1119,13 @@ def test_probability_symbol_thresholds_render_in_template():
         "confidence": {"grade": "A", "label": "10ポイント以内", "source": "lead_time", "lead_days": 1},
     }
     with app.test_request_context("/"):
-        body = render_template("index.html", days=[day], error=None, updated_at="2026/06/20 00:00")
+        body = render_template("index.html", board=build_forecast_board([day], date(2026, 6, 20)),
+                               error=None, updated_at="2026/06/20 00:00")
 
     assert "◎</span><strong>96.0" in body
-    assert "〇</span>76.0<span class=\"score-unit\"> / 100" in body
-    assert "×</span>34.9<span class=\"score-unit\"> / 100" in body
+    _, dialog = body.split('<dialog class="flight-dialog"', 1)
+    assert "〇</span>76.0 / 100" in dialog
+    assert "×</span>34.9 / 100" in dialog
     assert "JP" in body
     assert "JMA" in body
 
@@ -1162,15 +1165,16 @@ def test_insufficient_probability_renders_as_unavailable_without_percent(cancell
         "confidence": {"grade": "A", "label": "10ポイント以内", "source": "lead_time", "lead_days": 1},
     }
     with app.test_request_context("/"):
-        body = render_template("index.html", days=[day], error=None, updated_at="2026/06/20 00:00")
+        body = render_template("index.html", board=build_forecast_board([day], date(2026, 6, 20)),
+                               error=None, updated_at="2026/06/20 00:00")
 
-    assert 'class="probability-unavailable"' in body
+    assert 'class="forecast-tile__empty">算出不可' in body
     if cancelled:
-        assert 'class="flight flight--service-cancelled"' in body
+        assert "公式発表：欠航（発表済み）" in body
         stylesheet = (BASE_DIR / "static" / "styles.css").read_text(encoding="utf-8")
-        assert ".flight--service-cancelled .probability-unavailable { color: #8e99a3; }" in stylesheet
+        assert ".forecast-tile--cancelled .forecast-tile__empty { color: #8e99a3; }" in stylesheet
     else:
-        assert 'class="flight flight--service-cancelled"' not in body
+        assert "公式発表：" not in body
     assert "算出不可" in body
     assert "None%" not in body
 
@@ -1504,16 +1508,15 @@ def test_index_renders_forecast():
         patch("flight_forecast.web_app.predict_flight_probability", return_value=result),
         patch("flight_forecast.web_app.find_similar_flights", return_value=[]),
         patch("flight_forecast.web_app._flight_display_expired", return_value=False),
-        app.test_client() as client,
+        create_app(now_fn=lambda: datetime(2026, 6, 20, 7, tzinfo=JST)).test_client() as client,
     ):
         response = client.get("/")
 
     assert response.status_code == 200
     body = response.get_data(as_text=True)
     assert "八丈島便 運航の目安" in body
-    assert 'class="today-summary"' in body
+    assert "data-forecast-board" in body
     assert "今日の運航目安" not in body
-    assert "運航目安を取得できません" in body
     assert "ANA公式の運航状況" in body
     assert 'href="https://www.ana.co.jp/fs/dom/jp/"' in body
     assert "運航参考スコア" in body
@@ -1530,7 +1533,6 @@ def test_index_renders_forecast():
     assert "主予報: 気象庁(JMA) GSM・MSMモデル (Open-Meteo経由)" in body
     assert "主予報(JMA)での統計参考値" in body
     assert "予報シナリオの一致度" in body
-    assert "モデル別の運航参考スコア" in body
     assert "対象3便の類似実績とリスクから算出した統計参考値で、将来の運航確率ではありません" in body
     assert "\u672a\u6821\u6b63" not in body
     assert "表示スコアが過去実績から求めた基礎値より低くなります" in body
@@ -1558,7 +1560,7 @@ def test_access_stats_render_in_footer_when_static_data_is_available():
     with app.app_context():
         body = render_template(
             "index.html",
-            days=[],
+            board=build_forecast_board([], date(2026, 8, 24)),
             error=None,
             updated_at="2026/08/24 00:00",
             notices=[],
@@ -1582,7 +1584,7 @@ def test_access_stats_render_last_known_good_as_stale_without_zeroing_counts():
     with app.app_context():
         body = render_template(
             "index.html",
-            days=[],
+            board=build_forecast_board([], date(2026, 8, 24)),
             error=None,
             updated_at="2026/08/24 00:00",
             notices=[],
@@ -1603,7 +1605,7 @@ def test_access_stats_render_unavailable_without_fabricating_zero():
     with app.app_context():
         body = render_template(
             "index.html",
-            days=[],
+            board=build_forecast_board([], date(2026, 8, 24)),
             error=None,
             updated_at="2026/08/24 00:00",
             notices=[],
@@ -1660,7 +1662,7 @@ def test_index_uses_injected_jst_clock_for_today_selection():
 
     assert response.status_code == 200
     assert build_days.call_args.kwargs["current_time"] == current_time
-    assert render.call_args.kwargs["today_day"] == day
+    assert render.call_args.kwargs["board"]["near"][0]["date"] == day["date"]
 
 
 def test_health():

@@ -9,6 +9,7 @@ from flight_forecast.flight_metadata import (
     OPERATED_STATUSES,
     normalize_status,
 )
+from flight_forecast.presentation import score_factor_labels
 
 MODEL_LABELS = {
     "jma_seamless": "JMA",
@@ -45,15 +46,7 @@ def _weather_details(primary, outcome):
             result.append({"label": label, "value": f"{value:g} {unit}" if valid else "記録なし"})
         return result
     breakdown = _object(primary.get("factor_breakdown_json"))
-    names = {"visibility": "視程", "southerly": "南風", "wind": "強風",
-             "gust": "突風", "low_cloud": "低層雲", "precipitation": "降水"}
-    factors = []
-    for key, value in _object(breakdown.get("weather_factors")).items():
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-            factors.append(f"{names.get(key, key)} ×{value:g}")
-    typhoon = breakdown.get("typhoon_factor")
-    if isinstance(typhoon, (int, float)) and not isinstance(typhoon, bool) and math.isfinite(typhoon):
-        factors.append(f"台風 ×{typhoon:g}")
+    factors = score_factor_labels(_object(breakdown.get("weather_factors")), breakdown.get("typhoon_factor"))
     return {
         "forecast": cells(weather),
         "collected": cells({key: outcome.get(f"collected_{key}") for key, _, _ in WEATHER_FIELDS}),
