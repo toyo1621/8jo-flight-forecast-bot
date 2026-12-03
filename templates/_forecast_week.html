@@ -20,7 +20,7 @@
           <span class="week-value{% if cancelled or not flight or flight.calculation_status != 'available' %} week-value--muted{% elif flight.is_low_probability %} week-value--low{% endif %}">
             <span class="visually-hidden">{{ loop.index }}便 {{ slot.spec.time }} 着：</span>
             {%- if cancelled %}<span class="week-status"><span class="visually-hidden">公式発表：</span>欠航</span>
-            {%- elif flight and flight.calculation_status == 'available' %}<span class="week-symbol" aria-hidden="true">{{ flight.probability_symbol }}</span>{{ flight.probability }}
+            {%- elif flight and flight.calculation_status == 'available' %}<span class="week-symbol{% if flight.probability_symbol == '△' %} score-symbol--caution{% endif %}" aria-hidden="true">{{ flight.probability_symbol }}</span>{{ flight.probability }}
             {%- else %}<span class="week-status">{{ '未取得' if not flight else ('表示終了' if flight.calculation_status == 'expired' else '算出不可') }}</span>
             {%- endif %}
           </span>
@@ -45,7 +45,7 @@
                 {% set cancelled = flight.service_announcement and flight.service_announcement.status == 'cancelled' %}
                 {% if cancelled %}<p class="week-proof__official">公式発表：{{ flight.service_announcement.flight_label }}</p>{% endif %}
                 <dl>
-                  <div><dt>参考スコア</dt><dd class="week-value{% if cancelled or not available %} week-value--muted{% elif flight.is_low_probability %} week-value--low{% endif %}">{% if available %}{{ '×' if cancelled else flight.probability_symbol }} {{ flight.probability }} / 100{% else %}{{ '予測表示終了' if flight.calculation_status == 'expired' else '算出不可' }}{% endif %}</dd></div>
+                  <div><dt>参考スコア</dt><dd class="week-value{% if cancelled or not available %} week-value--muted{% elif flight.is_low_probability %} week-value--low{% endif %}">{% if available %}{% if not cancelled and flight.probability_symbol == '△' %}<span class="score-symbol--caution">△</span>{% else %}{{ '×' if cancelled else flight.probability_symbol }}{% endif %} {{ flight.probability }} / 100{% else %}{{ '予測表示終了' if flight.calculation_status == 'expired' else '算出不可' }}{% endif %}</dd></div>
                   <div><dt>類似実績</dt><dd>{% if flight.data_count is number %}{{ flight.data_count }}件{% else %}件数不明{% endif %}{% if flight.base_probability is number %}（基礎値 {{ flight.base_probability }}）{% endif %}</dd></div>
                   {% if available %}
                     <div><dt>適用係数</dt><dd class="week-factors">{% for factor in slot.factors %}<span>{{ factor }}</span> {% else %}{{ '気象補正なし' if flight.weather_factors is mapping else '記録なし' }}{% endfor %}</dd></div>

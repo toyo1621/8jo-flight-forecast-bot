@@ -191,7 +191,7 @@ def test_partial_cancellation_keeps_first_flight_and_all_prediction_scores():
     assert "全便欠航" not in body
     assert body.count('class="forecast-tile__score score-value score-value--cancelled"') == 2
     assert body.count('<span class="probability-symbol">×</span>') == 2
-    assert body.count('<span class="probability-symbol">△</span>') == 1
+    assert body.count('<span class="probability-symbol score-symbol--caution">△</span>') == 1
 
 
 def test_build_daily_forecasts_evaluates_each_ensemble_member_once():
@@ -1163,6 +1163,38 @@ def test_probability_symbol_thresholds_render_in_template():
     assert "×</span>34.9 / 100" in dialog
     assert "JP" in body
     assert "JMA" in body
+
+
+def test_home_highlights_triangle_symbols_without_recoloring_scores():
+    today = date(2026, 6, 20)
+    flight = decorate_flight_for_display({
+        "number": "ANA1891(1便)",
+        "raw_number": "ANA1891",
+        "time": "08:30",
+        "probability": 70.0,
+        "gfs_probability": 76.0,
+        "jma_probability": 70.0,
+        "similar_history": [],
+    })
+    day = {
+        "date": today.isoformat(),
+        "date_label": "6/20",
+        "weekday": "土",
+        "flights": [flight],
+        "confidence": {"grade": "A", "label": "10ポイント以内"},
+    }
+    weekly_day = {**day, "date": "2026-06-23", "date_label": "6/23", "weekday": "火"}
+    with app.test_request_context("/"):
+        home = render_template("index.html", board=build_forecast_board([day, weekly_day], today))
+        daily = render_template("index.html", page_variant="date", days=[day], today_day=day)
+
+    assert 'class="probability-symbol score-symbol--caution">△</span><strong>70.0' in home
+    assert 'class="week-value">' in home
+    assert 'class="week-symbol score-symbol--caution" aria-hidden="true">△</span>70.0' in home
+    assert 'class="score-symbol--caution">△</span> 70.0 / 100' in home
+    assert home.count('class="probability-inline-symbol score-symbol--caution">△</span>70.0 / 100') == 2
+    assert 'class="probability-inline-symbol">〇</span>76.0 / 100' in home
+    assert "score-symbol--caution" not in daily
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
