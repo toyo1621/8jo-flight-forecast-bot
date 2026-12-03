@@ -30,6 +30,9 @@ def normalize_typhoon_impact(value):
         return {}
 
     normalized = {"risk_level": risk_level}
+    track_status = value.get("track_status")
+    if track_status in ("confirmed", "no_active_typhoon", "unconfirmed"):
+        normalized["track_status"] = track_status
     for key in (
         "score",
         "source_mode",
@@ -60,6 +63,10 @@ def normalize_typhoon_impact(value):
 
 def typhoon_risk_level(value):
     return normalize_typhoon_impact(value).get("risk_level")
+
+
+def typhoon_track_status(value):
+    return value.get("track_status", "unconfirmed") if isinstance(value, dict) else "unconfirmed"
 
 
 def has_factor_breakdown(value):

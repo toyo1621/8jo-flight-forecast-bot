@@ -376,7 +376,17 @@ def test_build_site_writes_shareable_date_pages(tmp_path):
     with (
         patch("flight_forecast.build_static.load_forecast_bundle", return_value=bundle),
         patch("flight_forecast.build_static.build_daily_forecasts", return_value=[
-            day, {**day, "date": "2026-09-01", "date_label": "9/1"},
+            day,
+            {**day, "date": "2026-09-01", "date_label": "9/1", "confidence": {
+                "grade": "C",
+                "label": "30ポイント以内",
+                "source": "ensemble",
+                "available_models": ["GFS"],
+                "valid_member_count": 31,
+                "expected_member_count": 31,
+                "spread": 25,
+                "models": {},
+            }},
         ]),
         patch("flight_forecast.build_static.build_prediction_snapshot_rows", return_value=rows),
         patch("flight_forecast.build_static.save_prediction_snapshots", return_value=1),
@@ -389,6 +399,13 @@ def test_build_site_writes_shareable_date_pages(tmp_path):
     date_page = tmp_path / "forecast" / "2026-08-25" / "index.html"
     assert date_page.exists()
     date_html = date_page.read_text(encoding="utf-8")
+    assert 'class="confidence confidence--unavailable"' in date_html
+    assert '<span>天候信頼度</span>' in date_html
+    assert '<strong>評価不可</strong>' in date_html
+    graded_html = (tmp_path / "forecast/2026-09-01/index.html").read_text(encoding="utf-8")
+    assert 'class="confidence confidence--c"' in graded_html
+    assert '<strong>C</strong>' in graded_html
+    assert '（気象モデルの予報シナリオの一致度）' in graded_html
     assert '<link rel="canonical" href="https://toyo1621.github.io/8jo-flight-forecast-bot/forecast/2026-08-25/">' in date_html
     assert 'href="../../static/styles.css?' in date_html
     assert 'href="../../"' in date_html

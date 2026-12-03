@@ -28,6 +28,7 @@ from flight_forecast.web_app import (
     _select_evenly,
     _supplement_primary_forecast,
     _with_typhoon_impact,
+    _with_typhoon_probability_adjustment,
     _with_typhoon_risk_summary,
     app,
     build_daily_forecasts,
@@ -62,6 +63,7 @@ SAMPLE_WEATHER = {
 def typhoon_impact(level):
     return {
         "risk_level": level,
+        "track_status": "confirmed",
         "score": 72,
         "factors": {"wind": 20, "rain": 10},
         "inputs": {"windSpeedMps": 8, "rainfallMm24h": 12},
@@ -513,12 +515,45 @@ def test_typhoon_factor_is_kept_separate_from_weather_factor():
 def test_typhoon_factor_breakdown_missing_keeps_warning_without_numeric_adjustment():
     result = {"probability": 80.0, "warning_msg": "特になし", "alert_required": False}
 
-    adjusted = _with_typhoon_impact(result, "severe")
+    adjusted = _with_typhoon_impact(result, {"risk_level": "severe", "track_status": "confirmed"})
 
     assert adjusted["probability"] == 80.0
     assert adjusted["typhoon_factor"] is None
     assert adjusted["typhoon_adjustment_status"] == "warning_only"
     assert "数値補正なし" in adjusted["warning_msg"]
+
+
+@pytest.mark.parametrize(
+    ("track_status", "expected"),
+    [
+        ("no_active_typhoon", "広域の気象影響（参考・数値補正なし）"),
+        ("unconfirmed", "台風進路未確認"),
+        (None, "台風進路未確認"),
+    ],
+)
+def test_typhoon_without_verified_track_keeps_weather_score_and_warning(track_status, expected):
+    result = {
+        "probability": 72.0,
+        "base_probability": 80.0,
+        "weather_factor": 0.9,
+        "warning_msg": "強風注意小",
+    }
+    impact = typhoon_impact("medium")
+    if track_status is None:
+        impact.pop("track_status")
+    else:
+        impact["track_status"] = track_status
+
+    adjusted = _with_typhoon_impact(result, impact)
+
+    assert adjusted["probability"] == 72.0
+    assert adjusted["typhoon_adjustment_status"] == "warning_only"
+    assert adjusted["factor_ablation"]["combined"] == 72.0
+    displayed = expected if track_status == "no_active_typhoon" else f"{expected}（数値補正なし）"
+    assert adjusted["warning_msg"] == f"強風注意小、{displayed}"
+    assert deterministic_risk_summary(adjusted) == f"強風注意小、{expected}"
+    assert _with_typhoon_probability_adjustment(87.6, impact) == 87.6
+    assert _with_typhoon_risk_summary("強風注意小 (2/31通り)", impact) == f"強風注意小 (2/31通り)、{expected}"
 
 
 def test_typhoon_numeric_adjustment_can_be_disabled_for_small_samples():
@@ -1504,7 +1539,10 @@ def test_index_renders_forecast():
     with (
         patch("flight_forecast.web_app.fetch_forecast", return_value=SAMPLE_WEATHER),
         patch("flight_forecast.web_app.fetch_ensemble_forecast", return_value={}),
-        patch("flight_forecast.web_app.fetch_typhoon_impacts", return_value={"2026-06-20": "low"}),
+        patch(
+            "flight_forecast.web_app.fetch_typhoon_impacts",
+            return_value={"2026-06-20": {**typhoon_impact("medium"), "track_status": "no_active_typhoon"}},
+        ),
         patch("flight_forecast.web_app.predict_flight_probability", return_value=result),
         patch("flight_forecast.web_app.find_similar_flights", return_value=[]),
         patch("flight_forecast.web_app._flight_display_expired", return_value=False),
@@ -1521,6 +1559,7 @@ def test_index_renders_forecast():
     assert 'href="https://www.ana.co.jp/fs/dom/jp/"' in body
     assert "運航参考スコア" in body
     assert "88.0 / 100" in body
+    assert '<p class="warning">広域の気象影響（参考・数値補正なし）</p>' in body
     assert ">88.0%</strong>" not in body
     assert "羽田発ANA3便｜天気・台風・過去実績" in body
     assert "天候信頼度は、Open-Meteo APIからオープンデータ" not in body
@@ -1533,7 +1572,10 @@ def test_index_renders_forecast():
     assert "主予報: 気象庁(JMA) GSM・MSMモデル (Open-Meteo経由)" in body
     assert "主予報(JMA)での統計参考値" in body
     assert "予報シナリオの一致度" in body
+    assert 'class="confidence-rating">天候信頼度 <strong>' in body
+    assert 'class="confidence-context">（気象モデルの予報シナリオの一致度）</small>' in body
     assert "対象3便の類似実績とリスクから算出した統計参考値で、将来の運航確率ではありません" in body
+    assert "過去の運航実績から求めた基礎値に、リスクに応じた係数を掛けた数値です。実際の運航確率ではありません。" in body
     assert "\u672a\u6821\u6b63" not in body
     assert "表示スコアが過去実績から求めた基礎値より低くなります" in body
     assert "天気予報の更新で条件が変わると、スコアも上がったり下がったりします" in body

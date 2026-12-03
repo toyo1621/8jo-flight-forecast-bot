@@ -136,10 +136,30 @@ def test_open_meteo_request_does_not_retry_non_transient_http_failure():
     sleep.assert_not_called()
 
 
-def test_typhoon_parser_uses_flight_target_and_preserves_factor_fixture():
+@pytest.mark.parametrize(
+    ("track_data", "expected"),
+    [
+        ({"typhoonTracks": [{"source": "jma-bosai-typhoon"}]}, "confirmed"),
+        (
+            {
+                "typhoonTracks": [],
+                "diagnostics": [{
+                    "source": "jma-bosai-typhoon",
+                    "status": "not_configured",
+                    "message": "JMA台風JSONに現在対象の台風はありません。",
+                }],
+            },
+            "no_active_typhoon",
+        ),
+        ({"typhoonTracks": [], "diagnostics": [{"source": "jma-bosai-typhoon", "status": "failed"}]}, "unconfirmed"),
+        ({}, "unconfirmed"),
+    ],
+)
+def test_typhoon_parser_uses_flight_impact_and_records_official_track_status(track_data, expected):
     parsed = parse_typhoon_impact_response(
         {
             "source": "jma",
+            **track_data,
             "sourceDetails": {"mode": "ensemble", "weatherProvider": "jma"},
             "scoreConfig": {
                 "version": "v2",
@@ -167,6 +187,7 @@ def test_typhoon_parser_uses_flight_target_and_preserves_factor_fixture():
     )
 
     assert parsed["2026-08-25"]["risk_level"] == "high"
+    assert parsed["2026-08-25"]["track_status"] == expected
     assert parsed["2026-08-25"]["factor_breakdown_available"] is True
     assert parsed["2026-08-25"]["factor_weights"] == {"wind": 0.5}
 

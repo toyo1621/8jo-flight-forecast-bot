@@ -58,7 +58,11 @@ from flight_forecast.presentation import (
     decorate_flight_for_display,
 )
 from flight_forecast.service_announcements import service_announcement
-from flight_forecast.typhoon_impact import has_factor_breakdown, typhoon_risk_level
+from flight_forecast.typhoon_impact import (
+    has_factor_breakdown,
+    typhoon_risk_level,
+    typhoon_track_status,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger(__name__)
@@ -311,10 +315,19 @@ def _append_warning(result, warning):
 
 def _typhoon_risk_warning(impact):
     label = TYPHOON_IMPACT_LABELS.get(typhoon_risk_level(impact))
-    return f"台風接近リスク{label}" if label else None
+    if not label:
+        return None
+    status = typhoon_track_status(impact)
+    if status == "no_active_typhoon":
+        return "広域の気象影響（参考・数値補正なし）"
+    if status != "confirmed":
+        return "台風進路未確認"
+    return f"台風接近リスク{label}"
 
 
 def _typhoon_factor(impact):
+    if typhoon_track_status(impact) != "confirmed":
+        return 1.0
     return TYPHOON_IMPACT_MULTIPLIERS.get(typhoon_risk_level(impact), 1.0)
 
 
@@ -338,7 +351,7 @@ def _factor_ablation(result, impact):
 def _with_typhoon_impact(result, impact):
     result = dict(result)
     risk_level = typhoon_risk_level(impact)
-    multiplier = TYPHOON_IMPACT_MULTIPLIERS.get(risk_level)
+    multiplier = _typhoon_factor(impact)
     warning = _typhoon_risk_warning(impact)
     if risk_level is None or result.get("probability") is None:
         return result
@@ -346,25 +359,27 @@ def _with_typhoon_impact(result, impact):
     if base_probability is None:
         base_probability = result["probability"]
     weather_factor = result.get("weather_factor", 1.0) or 1.0
-    result["typhoon_factor"] = 1.0 if multiplier is None else multiplier
+    result["typhoon_factor"] = multiplier
     result["factor_ablation"] = _factor_ablation(result, impact)
-    if multiplier is None:
+    if warning is None:
         result["typhoon_adjustment_status"] = "not_applicable"
         return result
-    if not TYPHOON_NUMERIC_ADJUSTMENT_ENABLED or not has_factor_breakdown(impact):
+    if multiplier == 1.0 or not TYPHOON_NUMERIC_ADJUSTMENT_ENABLED or not has_factor_breakdown(impact):
         result["typhoon_factor"] = None
         result["typhoon_adjustment_status"] = "warning_only"
-        return _append_warning(result, f"{warning}（数値補正なし）")
+        if typhoon_track_status(impact) != "no_active_typhoon":
+            warning = f"{warning}（数値補正なし）"
+        return _append_warning(result, warning)
     result["typhoon_adjustment_status"] = "applied"
     result["probability"] = round(base_probability * weather_factor * multiplier, 1)
     return _append_warning(result, warning)
 
 
 def _with_typhoon_probability_adjustment(probability, impact):
-    multiplier = TYPHOON_IMPACT_MULTIPLIERS.get(typhoon_risk_level(impact))
+    multiplier = _typhoon_factor(impact)
     if (
         probability is None
-        or multiplier is None
+        or multiplier == 1.0
         or not TYPHOON_NUMERIC_ADJUSTMENT_ENABLED
         or not has_factor_breakdown(impact)
     ):
@@ -413,6 +428,7 @@ def _append_typhoon_factor_notice(notices, impacts):
         date_string
         for date_string, impact in impacts.items()
         if typhoon_risk_level(impact) in TYPHOON_IMPACT_MULTIPLIERS
+        and typhoon_track_status(impact) == "confirmed"
         and not has_factor_breakdown(impact)
     ]
     if missing_breakdown_dates:

@@ -86,7 +86,7 @@
         <p class="about-label">FORECAST</p>
         <h2>JMA・GFS・ECMWFの役割</h2>
         <p>主予報は日本周辺の短期予報を重視して、気象庁(JMA)モデルをOpen-Meteo経由で使用しています。GFS・ECMWFは主予報に混ぜず、モデルごとの参考スコアと予報シナリオの一致度を比較するために併記しています。</p>
-        <p>一致度はアンサンブルmemberのばらつきを示す指標です。運航結果の正確さや、統計的な信頼区間ではありません。</p>
+        <p>画面の「天候信頼度（気象モデルの予報シナリオの一致度）」は、GFS・ECMWFそれぞれのモデル内で予報シナリオがどの程度ばらついているかを示します。モデル同士の一致や、運航結果の正確さ、統計的な信頼区間を示すものではありません。</p>
       </section>
 
       <section id="weather" class="guide-section guide-section--wide">
@@ -106,13 +106,14 @@
       <section id="typhoon" class="guide-section">
         <p class="about-label">TYPHOON</p>
         <h2>台風接近リスクの補正</h2>
-        <p>別の八丈島・東京方面の台風影響目安から、飛行機向けの影響度を取得し、運航参考スコアに反映します。</p>
+        <p>公式の台風進路を確認できた場合は、八丈島・東京方面の台風影響目安から取得した飛行機向けの影響度を使います。</p>
         <ul class="guide-list">
           <li>リスク大: ×0.7</li>
           <li>リスク中: ×0.8</li>
           <li>リスク小: ×0.9</li>
           <li>low: 台風補正なし</li>
-          <li>影響度未取得: lowとはみなさず、台風補正なし</li>
+          <li>対象台風なし: 影響度が一定以上でも「広域の気象影響（参考）」と表示し、台風補正なし</li>
+          <li>台風進路未確認・影響度未取得: 対象台風なしとはみなさず、台風補正なし</li>
         </ul>
         <p><a href="https://8jo-typhoon-ensemble.toyo1621.workers.dev/?source=jma" target="_blank" rel="noopener noreferrer">台風影響目安の詳細を見る</a></p>
       </section>

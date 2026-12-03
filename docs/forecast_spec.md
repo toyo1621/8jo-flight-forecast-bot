@@ -56,7 +56,7 @@
 
 ## 4. 台風影響度
 
-[八丈島・東京方面 台風影響目安](https://8jo-typhoon-ensemble.toyo1621.workers.dev/?source=jma)のJMAモードから、日別の`targets.flight.riskLevel`を取得します。
+[八丈島・東京方面 台風影響目安](https://8jo-typhoon-ensemble.toyo1621.workers.dev/?source=jma)のJMAモードから、日別の`targets.flight.riskLevel`と公式進路の状態を取得します。対象台風なしを上流の診断で確認できた場合、`medium`以上は「広域の気象影響（参考）」と表示するだけで、台風補正は行いません。進路の空配列だけでは対象台風なしと判定せず、未確認の進路や旧キャッシュでも台風補正を行いません。
 
 | API値 | 表示 | 倍率 |
 | --- | --- | ---: |
@@ -77,7 +77,7 @@
 | `typhoonApproachProbability` | 台風接近そのもの | 台風影響度の説明因子として保存 |
 | `ensembleSpread` | アンサンブル天候信頼度 | 台風側と本アプリ側を別々に保存 |
 
-因子内訳がある場合だけ、feature flag `TYPHOON_NUMERIC_ADJUSTMENT_ENABLED=true`（既定値）でリスク倍率を適用します。サンプル不足や検証期間ではこのflagを`false`にすると、台風接近リスクを注意表示だけにできます。適用前の基礎値、気象因子、台風因子、適用後の値、外部因子内訳は、予測スナップショットの`factor_breakdown_json`へ保存します。係数は運航基準ではなく、参考スコアの計算に使います。
+公式進路と因子内訳がある場合だけ、feature flag `TYPHOON_NUMERIC_ADJUSTMENT_ENABLED=true`（既定値）でリスク倍率を適用します。サンプル不足や検証期間ではこのflagを`false`にすると、台風接近リスクを注意表示だけにできます。適用前の基礎値、気象因子、台風因子、適用後の値、外部因子内訳は、予測スナップショットの`factor_breakdown_json`へ保存します。係数は運航基準ではなく、参考スコアの計算に使います。
 
 ## 5. 予報シナリオの一致度
 

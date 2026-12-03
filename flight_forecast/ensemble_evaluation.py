@@ -29,6 +29,8 @@ RISK_LABELS = (
     "強風注意小",
     "強風注意",
     "台風接近リスク",
+    "広域の気象影響（参考・数値補正なし）",
+    "台風進路未確認",
 )
 ENSEMBLE_BUILD_PREDICTION_BUDGET = 11 * 3 * 62
 
