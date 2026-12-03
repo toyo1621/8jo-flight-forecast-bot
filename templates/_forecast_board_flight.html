@@ -14,7 +14,7 @@
     <p class="forecast-tile__label">運航参考スコア</p>
     {% if available %}
       <p class="forecast-tile__score score-value{% if cancelled %} score-value--cancelled{% endif %}">
-        <span class="probability-symbol">{{ '×' if cancelled else flight.probability_symbol }}</span><strong>{{ flight.probability }}</strong><span class="score-unit">/ 100</span>
+        <span class="probability-symbol{% if not cancelled and flight.probability_symbol == '△' %} score-symbol--caution{% endif %}">{{ '×' if cancelled else flight.probability_symbol }}</span><strong>{{ flight.probability }}</strong><span class="score-unit">/ 100</span>
       </p>
     {% else %}
       <p class="forecast-tile__empty">{{ '予測表示終了' if expired else '算出不可' }}</p>
