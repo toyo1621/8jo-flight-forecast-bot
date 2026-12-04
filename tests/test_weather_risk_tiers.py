@@ -20,11 +20,11 @@ def history(wind_speed, wind_gusts):
     "gust,factor,label",
     [
         (9.99, 1.0, None),
-        (10.0, 0.95, "突風注意小"),
-        (14.99, 0.95, "突風注意小"),
-        (15.0, 0.85, "突風注意中"),
-        (19.99, 0.85, "突風注意中"),
-        (20.0, 0.6, "突風注意大"),
+        (10.0, 0.975, "突風注意小"),
+        (14.99, 0.975, "突風注意小"),
+        (15.0, 0.925, "突風注意中"),
+        (19.99, 0.925, "突風注意中"),
+        (20.0, 0.80, "突風注意大"),
     ],
 )
 def test_gust_risk_tiers(gust, factor, label):
@@ -44,11 +44,11 @@ def test_gust_risk_tiers(gust, factor, label):
     "speed,factor,label",
     [
         (3.99, 1.0, None),
-        (4.0, 0.95, "強風注意小"),
-        (6.49, 0.95, "強風注意小"),
-        (6.5, 0.9, "強風注意中"),
-        (9.99, 0.9, "強風注意中"),
-        (10.0, 0.8, "強風注意大"),
+        (4.0, 0.975, "強風注意小"),
+        (6.49, 0.975, "強風注意小"),
+        (6.5, 0.95, "強風注意中"),
+        (9.99, 0.95, "強風注意中"),
+        (10.0, 0.90, "強風注意大"),
     ],
 )
 def test_wind_risk_tiers(speed, factor, label):
@@ -99,9 +99,9 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
         90.0, 10.0, 12.0, 20.0, 15.0, history=history(10.0, 12.0)
     )
 
-    assert result["weather_factors"] == {"wind": 0.8, "gust": 0.975}
-    assert result["weather_factor"] == 0.78
-    assert result["probability"] == 78.0
+    assert result["weather_factors"] == {"wind": 0.90, "gust": 0.9875}
+    assert result["weather_factor"] == 0.88875
+    assert result["probability"] == 88.9
     assert "突風注意小" in result["warning_msg"]
     assert "強風注意大" in result["warning_msg"]
 
@@ -109,13 +109,13 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
 @pytest.mark.parametrize(
     "direction,speed,gust,factors,combined",
     [
-        (150, 10, 16, {"southerly": 0.6, "gust": 0.925}, 0.555),
-        (210, 5, 21, {"gust": 0.6, "southerly": 0.95}, 0.57),
-        (90, 6.5, 20, {"gust": 0.6, "wind": 0.95}, 0.57),
-        (150, 10, 21, {"southerly": 0.6, "gust": 0.8}, 0.48),
-        (90, 10, 16, {"wind": 0.8, "gust": 0.925}, 0.74),
-        (150, 10, 9.99, {"southerly": 0.6}, 0.6),
-        (90, 3.99, 20, {"gust": 0.6}, 0.6),
+        (150, 10, 16, {"southerly": 0.80, "gust": 0.9625}, 0.77),
+        (210, 5, 21, {"gust": 0.80, "southerly": 0.975}, 0.78),
+        (90, 6.5, 20, {"gust": 0.80, "wind": 0.975}, 0.78),
+        (150, 10, 21, {"southerly": 0.80, "gust": 0.90}, 0.72),
+        (90, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
+        (150, 10, 9.99, {"southerly": 0.80}, 0.80),
+        (90, 3.99, 20, {"gust": 0.80}, 0.80),
         (90, 3.99, 9.99, {}, 1.0),
     ],
 )

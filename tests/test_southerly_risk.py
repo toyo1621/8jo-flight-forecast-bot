@@ -6,13 +6,13 @@ from flight_forecast.forecast_engine import predict_flight_probability
 
 
 @pytest.mark.parametrize("direction,speed,label,factor", [
-    (119.99, 9, None, .9), (120, 3.99, None, 1),
-    (120, 4, "中", .8), (190, 4, "中", .8),
-    (190.01, 4, "小", .9), (240, 4, "小", .9),
-    (240.01, 9, None, .9), (185, 6.02, "中", .8),
-    (185, 6.49, "中", .8), (185, 6.5, "大", .7),
-    (185, 8.99, "大", .7), (185, 9, "特大", .6),
-    (210, 6.5, "中", .8), (210, 9, "大", .7),
+    (119.99, 9, None, .95), (120, 3.99, None, 1),
+    (120, 4, "中", .9), (190, 4, "中", .9),
+    (190.01, 4, "小", .95), (240, 4, "小", .95),
+    (240.01, 9, None, .95), (185, 6.02, "中", .9),
+    (185, 6.49, "中", .9), (185, 6.5, "大", .85),
+    (185, 8.99, "大", .85), (185, 9, "特大", .8),
+    (210, 6.5, "中", .9), (210, 9, "大", .85),
 ])
 def test_southerly_boundaries(direction, speed, label, factor):
     result = predict_flight_probability(direction, speed, 5, 20, 15,
@@ -28,8 +28,8 @@ def test_southerly_boundaries(direction, speed, label, factor):
 def test_equal_southerly_and_gust_risks_apply_one_full_and_one_half_penalty():
     result = predict_flight_probability(185, 11, 21, 20, 15,
         history=[{"status": "運航", "wind_direction": 185, "wind_speed": 11, "wind_gusts": 21}] * 5)
-    assert result["weather_factors"] == {"southerly": .6, "gust": .8}
-    assert result["probability"] == 48
+    assert result["weather_factors"] == {"southerly": .8, "gust": .9}
+    assert result["probability"] == 72
 
 
 def test_reflection_keeps_original_score_and_only_targets_final_flight():
