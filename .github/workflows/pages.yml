@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
   schedule:
-    # JST 06:17-21:17: hourly while passengers are most likely to check.
-    - cron: "17 0-12,21-23 * * *"
+    # JST 06:00-21:59: one refresh per hour during the day.
+    - cron: "17 0-8,10-12,21,23 * * *"
+    # JST 07:07 and 18:07: leave time to publish before the 07:30/18:30 posts.
+    - cron: "7 9,22 * * *"
     # JST 00:17 and 03:17: every three hours overnight.
     - cron: "17 15,18 * * *"
   workflow_dispatch:

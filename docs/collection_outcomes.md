@@ -68,7 +68,7 @@ python -m flight_forecast.migrate_collection_outcomes --protect-owner-report --a
 レポートには日付・便ごとの結果/気象、管理者訂正との競合、26時間以上の未実行を含めます。
 収集側の既存Issue通知を使用し、Pages側は独立実行のwarning・Summary・artifactを残します。
 
-PagesはJST 06:17〜21:17の毎時更新と夜間00:17・03:17の更新に加え、収集成功後にも再生成します。
+PagesはJST 06時台〜21時台の毎時更新（毎時17分、07時・18時は07分）と夜間00:17・03:17の更新に加え、収集成功後にも再生成します。
 承認済みの`actions: write`は独立したrepublish jobに限定し、収集jobへは与えません。
 main上の収集成功時だけ既存Pages workflowを起動します。監視が過去日の不足を検出しても、
 今回保存した結果は再公開します。掃除のみ・収集失敗・feature branchでは起動しません。

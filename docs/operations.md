@@ -29,6 +29,13 @@ CI、Pages公開、日次収集、週次評価は`requirements.lock`をconstrain
 判定します。生成時刻は公開されたmanifestの値を使用し、GitHubのrun成功だけでは更新済みと
 判定しません。
 
+投稿向けの07:30・18:30 JSTには、対応するPages定期実行を07:07・18:07に前倒しします。
+Workerは07:12・07:22と18:12・18:22にも確認します（定常監視と合わせて15回/日）。
+投稿時刻より前のこの確認では、07:00・18:00以降に生成された版がまだ公開されていない場合、
+通常より早く復旧を試みます。実行中とクールダウン時の重複防止は維持し、投稿時刻以降は通常の
+鮮度判定に戻ります。公開生成時刻と主予報の取得時刻は異なるため、投稿前はトップの予報データ
+取得時刻も確認してください。GitHub側の待ち時間や外部データ障害による遅延は残ります。
+
 更新停止時はPages workflowの直近runを確認します。実行中、または3時間30分以内に
 `workflow_dispatch`で再実行済みなら重複起動しません。それ以外では`main`の
 `.github/workflows/pages.yml`を`full_quality_checks=false`で起動します。この経路も
@@ -45,7 +52,7 @@ JSON不正・時刻不正・GitHub API失敗はWorkerのエラーとして残し
 2. `cd ops/publication-watchdog && npm ci && npm test && npm run validate`で確認します。
 3. 同ディレクトリで`npx wrangler secret put GITHUB_ACTIONS_TOKEN`を実行し、続けて
    `npx wrangler deploy`します。GitHubのtokenはリポジトリや`wrangler.jsonc`に書きません。
-4. CloudflareのCron Triggersに2本のUTC設定があることを確認し、Worker Logsで
+4. CloudflareのCron Triggersに3本のUTC設定があることを確認し、Worker Logsで
    `fresh`、`running`、`cooldown`、`dispatched`を確認します。異常系の手動検証は
    本番Pages workflowを不用意に起動しない隔離環境で行います。
 
@@ -72,7 +79,7 @@ Data Quality Reportの`error`はPagesと日次収集を失敗させます。エ�
 ## アクセス数の集計
 
 - Cloudflare Web Analyticsのページビューを、JSTの暦日単位で直近7日分取得して静的HTMLへ埋め込みます。ユニークユーザー数ではありません。
-- 集計処理は`Deploy forecast site to Pages`のビルド中に実行し、JST 06:17〜21:17の毎時更新と、夜間00:17・03:17の更新で表示へ反映します。
+- 集計処理は`Deploy forecast site to Pages`のビルド中に実行し、JST 06時台〜21時台の毎時更新（毎時17分、07時・18時は07分）と、夜間00:17・03:17の更新で表示へ反映します。
 - Pages成果物、ビルドmanifest、品質・監視レポートは30日保持します。静的ビルドの診断用複製は、ビルド失敗時だけ保存します。
 - 計測開始前の日は`未計測`と表示します。Cloudflare側の集計反映に時間差があるため、当日値は途中経過です。
 - API取得に失敗してもPagesの予報ビルド・公開は継続します。前回成功した7日分がキャッシュにあれば`stale`として最終取得時刻を表示し、なければ`unavailable`として取得不能を表示します。アクセス数を推測値や0件に置き換えません。

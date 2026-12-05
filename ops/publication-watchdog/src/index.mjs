@@ -11,7 +11,8 @@ const ACTIVE_STATUSES = new Set([
   "requested",
   "waiting",
 ]);
-const DISPATCH_COOLDOWN_MS = 3.5 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DISPATCH_COOLDOWN_MS = 210 * MINUTE_MS;
 
 function jstHour(now) {
   return (now.getUTCHours() + 9) % 24;
@@ -20,6 +21,15 @@ function jstHour(now) {
 export function staleThresholdMs(now) {
   const hour = jstHour(now);
   return (hour >= 6 && hour < 23 ? 2.5 : 4.5) * 60 * 60 * 1000;
+}
+
+function postingWindowStart(scheduledTime, now) {
+  if (!Number.isFinite(scheduledTime) || scheduledTime > now.getTime()) return null;
+  const scheduled = new Date(scheduledTime);
+  const hour = jstHour(scheduled);
+  if ((hour !== 7 && hour !== 18) || scheduled.getUTCMinutes() >= 30) return null;
+  const start = Math.floor(scheduledTime / (60 * MINUTE_MS)) * 60 * MINUTE_MS;
+  return now.getTime() < start + 30 * MINUTE_MS ? start : null;
 }
 
 async function getJson(fetcher, url, headers = {}) {
@@ -54,12 +64,18 @@ function githubHeaders(token) {
   };
 }
 
-export async function checkPublication(env, { now = new Date(), fetcher = fetch } = {}) {
+export async function checkPublication(
+  env,
+  { now = new Date(), scheduledTime, fetcher = fetch } = {},
+) {
   const manifest = await getJson(fetcher, MANIFEST_URL);
   const generatedAt = parseGeneratedAt(manifest, now);
   const ageMs = now.getTime() - generatedAt;
-  const thresholdMs = staleThresholdMs(now);
-  if (ageMs <= thresholdMs) {
+  const postingStart = postingWindowStart(scheduledTime, now);
+  const fresh = postingStart === null
+    ? ageMs <= staleThresholdMs(now)
+    : generatedAt >= postingStart;
+  if (fresh) {
     return { status: "fresh", ageMs, runId: manifest.run_id ?? null };
   }
 
@@ -109,8 +125,8 @@ export async function checkPublication(env, { now = new Date(), fetcher = fetch 
 }
 
 export default {
-  async scheduled(_controller, env) {
-    const result = await checkPublication(env);
+  async scheduled(controller, env) {
+    const result = await checkPublication(env, { scheduledTime: controller.scheduledTime });
     console.log(JSON.stringify(result));
   },
 };
