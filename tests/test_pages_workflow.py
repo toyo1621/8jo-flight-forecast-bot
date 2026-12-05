@@ -32,10 +32,11 @@ def test_access_stats_failure_cannot_block_forecast_pages_build():
     assert "python -m ruff check ." in workflow
 
 
-def test_pages_schedule_is_hourly_by_day_and_three_hourly_overnight_in_jst():
+def test_pages_schedule_preserves_hourly_and_night_refreshes_with_earlier_posting_slots():
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    assert 'cron: "17 0-12,21-23 * * *"' in workflow
+    assert 'cron: "17 0-8,10-12,21,23 * * *"' in workflow
+    assert 'cron: "7 9,22 * * *"' in workflow
     assert 'cron: "17 15,18 * * *"' in workflow
 
 
