@@ -27,15 +27,19 @@ function fakeFetch({ publishedAt, runs = [], dispatchStatus = 204 } = {}) {
   return { calls, fetcher };
 }
 
-test("cron covers two-hour daytime and three-hour nighttime checks in JST", () => {
+test("cron preserves routine checks and checks twice before each posting deadline in JST", () => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
-  const utcHours = config.triggers.crons.flatMap((expression) => {
+  const jstTimes = config.triggers.crons.flatMap((expression) => {
     const [minute, hours] = expression.split(" ");
-    assert.equal(minute, "45");
-    return hours.split(",").map(Number);
+    return hours.split(",").flatMap((hour) => minute.split(",").map(
+      (value) => ((Number(hour) + 9) % 24) * 60 + Number(value),
+    ));
   });
-  const jstHours = utcHours.map((hour) => (hour + 9) % 24).sort((a, b) => a - b);
-  assert.deepEqual(jstHours, [0, 3, 6, 8, 10, 12, 14, 16, 18, 20, 22]);
+  const expected = [
+    ...[0, 3, 6, 8, 10, 12, 14, 16, 18, 20, 22].map((hour) => hour * 60 + 45),
+    ...[7, 18].flatMap((hour) => [hour * 60 + 12, hour * 60 + 22]),
+  ];
+  assert.deepEqual(jstTimes.sort((a, b) => a - b), expected.sort((a, b) => a - b));
 });
 
 test("freshness threshold follows JST daytime, including boundaries", () => {
@@ -47,6 +51,55 @@ test("freshness threshold follows JST daytime, including boundaries", () => {
 test("fresh manifest never calls GitHub", async () => {
   const { calls, fetcher } = fakeFetch({ publishedAt: new Date(now - 2 * HOUR).toISOString() });
   const result = await checkPublication({}, { now, fetcher });
+  assert.equal(result.status, "fresh");
+  assert.equal(calls.length, 1);
+});
+
+test("posting checks require a publication in the 07:00 or 18:00 JST hour", async () => {
+  for (const windowStart of ["2026-12-05T07:00:00+09:00", "2026-12-05T18:00:00+09:00"]) {
+    const windowMs = Date.parse(windowStart);
+    const scheduledTime = windowMs + 12 * 60 * 1000;
+    const now = new Date(scheduledTime + 1000);
+    for (const [offsetMs, expectedStatus, expectedCalls] of [
+      [0, "fresh", 1],
+      [-1000, "dispatched", 3],
+    ]) {
+      const { calls, fetcher } = fakeFetch({
+        publishedAt: new Date(windowMs + offsetMs).toISOString(),
+      });
+      const result = await checkPublication(
+        { GITHUB_ACTIONS_TOKEN: "test" }, { now, scheduledTime, fetcher },
+      );
+      assert.equal(result.status, expectedStatus);
+      assert.equal(calls.length, expectedCalls);
+    }
+  }
+});
+
+test("the second posting check respects active runs and manual-dispatch cooldown", async () => {
+  const scheduledTime = Date.parse("2026-12-05T18:22:00+09:00");
+  const now = new Date(scheduledTime);
+  for (const [status, expected] of [["in_progress", "running"], ["completed", "cooldown"]]) {
+    const { calls, fetcher } = fakeFetch({
+      publishedAt: new Date(now - HOUR).toISOString(),
+      runs: [{
+        status, event: "workflow_dispatch",
+        created_at: new Date(now - 10 * 60 * 1000).toISOString(),
+      }],
+    });
+    const result = await checkPublication(
+      { GITHUB_ACTIONS_TOKEN: "test" }, { now, scheduledTime, fetcher },
+    );
+    assert.equal(result.status, expected);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("delayed posting checks revert to normal freshness after the deadline", async () => {
+  const scheduledTime = Date.parse("2026-12-05T07:22:00+09:00");
+  const now = new Date("2026-12-05T07:30:00+09:00");
+  const { calls, fetcher } = fakeFetch({ publishedAt: new Date(now - HOUR).toISOString() });
+  const result = await checkPublication({}, { now, scheduledTime, fetcher });
   assert.equal(result.status, "fresh");
   assert.equal(calls.length, 1);
 });
