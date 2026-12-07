@@ -43,8 +43,7 @@ from flight_forecast.app_config import (
 from flight_forecast.bigquery_storage import fetch_detailed_history
 from flight_forecast.flight_metadata import OPERATED_STATUSES
 from flight_forecast.history_selection import (
-    history_display_distance,
-    select_history,
+    history_wind_distance,
     select_history_with_metadata,
     valid_wind,
 )
@@ -112,14 +111,19 @@ def _weather_similarity_score(row, weather):
 
 def find_similar_flights(flight_number, weather, limit=10, history=None):
     history_rows = load_detailed_history() if history is None else history
-    ranked = sorted(select_history(history_rows, flight_number, weather), key=history_display_distance)
+    candidates, selection = select_history_with_metadata(history_rows, flight_number, weather)
+    gust_weight = selection.get("gust_distance_weight", 2.0)
+    ranked = sorted(
+        ((history_wind_distance(row, gust_weight=gust_weight), row) for row in candidates),
+        key=lambda item: item[0],
+    )
     similar = []
-    for row in ranked[:limit]:
+    for distance, row in ranked[:limit]:
         similar.append(
             {
                 **row,
                 "date_label": str(row.get("date", "")).replace("-", "/"),
-                "similarity_score": history_display_distance(row),
+                "similarity_score": distance,
             }
         )
     return similar
@@ -171,23 +175,16 @@ def predict_flight_probability(
             "history_fingerprint": history_fingerprint,
         }
         
-    matching_rows = [(row["status"],) for row in history_rows]
     step_used = selection["step"]
-        
-    # ベース確率の算出
-    if not matching_rows:
-        base_prob = MAX_PROBABILITY
-    else:
-        # 重み付け: 運航した便=1.0、欠航・引返欠航=0.0
-        total = len(matching_rows)
-        score_sum = 0.0
-        for (status,) in matching_rows:
-            if status in OPERATED_STATUSES:
-                score_sum += 1.0
-            else:
-                score_sum += 0.0
-                
-        base_prob = (score_sum / total) * 100.0
+    gust_weight = selection.get("gust_distance_weight")
+    weights = (
+        [1 / (1 + history_wind_distance(row, gust_weight=gust_weight)) for row in history_rows]
+        if gust_weight is not None else [1] * len(history_rows)
+    )
+    operated_weight = sum(
+        weight for row, weight in zip(history_rows, weights) if row["status"] in OPERATED_STATUSES
+    )
+    base_prob = (operated_weight / sum(weights)) * 100.0
         
     prob = base_prob
     weather_factor = 1.0
@@ -316,7 +313,7 @@ def predict_flight_probability(
         "reason_code": None,
         "alert_required": alert_required,
         "warning_msg": warning_msg,
-        "data_count": len(matching_rows),
+        "data_count": len(history_rows),
         "step_used": step_used,
         "history_flight_number": "all_flights",
         "history_selection": selection,

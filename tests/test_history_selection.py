@@ -47,6 +47,26 @@ def test_scoring_uses_weather_matches_from_other_flights():
     assert result["base_probability"] == 0.0
 
 
+@pytest.mark.parametrize(("gust", "base", "score", "gust_weight"), [
+    (14.99, 80.0, 77.0, None),
+    (15.0, 61.5, 56.2, 1.5),
+])
+def test_gust_weight_changes_only_the_base_at_or_above_threshold(gust, base, score, gust_weight):
+    history = (
+        [row(wind_gusts=10)] * 3
+        + [row(wind_gusts=10, status="運航(条件付)"), row(wind_gusts=15, status="欠航")]
+        + [row(wind_gusts=15, wind_speed=10, status="欠航")]
+    )
+
+    result = predict_flight_probability(350, 6, gust, 20, 15, flight_number="ANA1891", history=history)
+
+    assert result["data_count"] == 5
+    assert result["step_used"] == 1
+    assert result["base_probability"] == base
+    assert result["probability"] == score
+    assert result["history_selection"].get("gust_distance_weight") == gust_weight
+
+
 def test_four_records_expand_to_at_least_six_and_details_match():
     history = [row()] * 4 + [row(wind_speed=10)] * 2
     rows, metadata = select_history_with_metadata(history, "ANA1891", row())
@@ -115,7 +135,7 @@ def test_display_ranks_candidates_by_wind_similarity_before_taking_ten():
     ]
     result = predict_flight_probability(350, 6, 19, 20, 15, flight_number="ANA1891", history=history)
     assert result["data_count"] == 11
-    assert result["base_probability"] == 90.9
+    assert result["base_probability"] == 91.2
 
 
 def test_missing_forecast_gust_is_not_zero_and_old_tuples_are_not_inferred():
