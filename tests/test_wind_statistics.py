@@ -42,15 +42,32 @@ def test_summary_counts_operated_and_cancelled_outcomes_by_speed_and_gust():
     assert summary["cancelled_count"] == 2
     assert summary["weather_reason_count"] == 1
     assert south["speed_cells"][1] == {
-        "key": "4-to-6-5",
-        "label": "4〜6.5m/s未満",
+        "key": "4-to-6",
+        "label": "4〜6m/s未満",
         "sample_count": 6,
         "cancelled_count": 2,
         "rate": 33.3,
         "evidence": "limited",
         "tone": "high",
     }
-    assert south["gust_cells"][1]["rate"] == 33.3
+    assert south["gust_cells"][2]["rate"] == 33.3
+
+
+def test_seven_bands_assign_exact_boundaries_once_per_measure():
+    speed_edges = [0, 4, 6, 8, 10, 12, 14]
+    gust_edges = [0, 10, 12, 15, 18, 20, 25]
+    history = []
+    for speed, gust in zip(speed_edges, gust_edges, strict=True):
+        history.append(row(wind_speed=speed, wind_gusts=gust))
+        if speed > 0:
+            history.append(row(wind_speed=speed - 0.01, wind_gusts=gust - 0.01, status="欠航"))
+
+    summary = build_wind_cancellation_summary(history)
+    south = summary["rows"][8]
+    assert summary["sample_count"] == 13
+    for cells in (south["speed_cells"], south["gust_cells"]):
+        assert [cell["sample_count"] for cell in cells] == [2, 2, 2, 2, 2, 2, 1]
+        assert [cell["cancelled_count"] for cell in cells] == [1, 1, 1, 1, 1, 1, 0]
 
 
 def test_summary_hides_rates_as_insufficient_below_public_sample_minimum():

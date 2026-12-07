@@ -1626,7 +1626,7 @@ def test_index_renders_forecast():
     assert "気象業務法への配慮" in body
     assert "予報気象情報" in body
     assert "モデル別リスク" in body
-    assert "計算対象の過去実績（最大10件）" in body
+    assert "計算対象の過去実績（最大10件・気象条件が近い順）" in body
     assert "6ポイント以内" not in body
 
 

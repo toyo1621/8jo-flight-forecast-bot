@@ -43,6 +43,7 @@ from flight_forecast.app_config import (
 from flight_forecast.bigquery_storage import fetch_detailed_history
 from flight_forecast.flight_metadata import OPERATED_STATUSES
 from flight_forecast.history_selection import (
+    history_display_distance,
     select_history,
     select_history_with_metadata,
     valid_wind,
@@ -111,13 +112,14 @@ def _weather_similarity_score(row, weather):
 
 def find_similar_flights(flight_number, weather, limit=10, history=None):
     history_rows = load_detailed_history() if history is None else history
+    ranked = sorted(select_history(history_rows, flight_number, weather), key=history_display_distance)
     similar = []
-    for row in select_history(history_rows, flight_number, weather)[:limit]:
+    for row in ranked[:limit]:
         similar.append(
             {
                 **row,
                 "date_label": str(row.get("date", "")).replace("-", "/"),
-                "similarity_score": row["wind_differences"][0],
+                "similarity_score": history_display_distance(row),
             }
         )
     return similar
