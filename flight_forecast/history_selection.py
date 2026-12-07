@@ -1,7 +1,11 @@
 """One strict candidate set for scoring and the ten-row explanation."""
 import math
 
-from flight_forecast.app_config import MIN_MATCHING_HISTORY_ROWS
+from flight_forecast.app_config import (
+    HISTORY_GUST_DISTANCE_WEIGHT,
+    HISTORY_GUST_WEIGHT_THRESHOLD_MS,
+    MIN_MATCHING_HISTORY_ROWS,
+)
 from flight_forecast.flight_metadata import VALID_STORED_STATUSES, normalize_status
 
 ANGLE_LIMIT = 20.0
@@ -55,18 +59,21 @@ def select_history_with_metadata(history, flight_number, weather):
         target = MIN_MATCHING_HISTORY_ROWS if index == 0 else 6
         if len(rows) >= target or not valid_wind(weather):
             break
-    return rows, {
+    selection = {
         "step": index + 1, "minimum": MIN_MATCHING_HISTORY_ROWS, "expanded": index > 0,
         "scope": "all_flights",
         "angle": limits[0], "speed": limits[1], "gust": limits[2],
         "label": f"風向差±{limits[0]}°・平均風速差±{limits[1]}m/s・最大瞬間風速差±{limits[2]}m/s",
     }
+    if len(rows) >= MIN_MATCHING_HISTORY_ROWS and weather["wind_gusts"] >= HISTORY_GUST_WEIGHT_THRESHOLD_MS:
+        selection["gust_distance_weight"] = HISTORY_GUST_DISTANCE_WEIGHT
+    return rows, selection
 
 
 def select_history(history, flight_number, weather):
     return select_history_with_metadata(history, flight_number, weather)[0]
 
 
-def history_display_distance(row):
+def history_wind_distance(row, *, gust_weight):
     angle, speed, gust = row["wind_differences"]
-    return angle / ANGLE_LIMIT + speed / SPEED_LIMIT + 2 * gust / GUST_LIMIT
+    return angle / ANGLE_LIMIT + speed / SPEED_LIMIT + gust_weight * gust / GUST_LIMIT

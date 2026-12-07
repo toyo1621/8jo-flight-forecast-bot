@@ -10,7 +10,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-04-halved-wind-penalties"
+FORECAST_CONFIG_VERSION = "2026-12-08-gust-weighted-history"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -78,6 +78,8 @@ INITIAL_MATCH_WIND_SPEED_MS = 3.0
 FALLBACK_MATCH_ANGLE_DEGREES = 45.0
 FALLBACK_MATCH_WIND_SPEED_MS = 5.0
 MIN_MATCHING_HISTORY_ROWS = 5
+HISTORY_GUST_WEIGHT_THRESHOLD_MS = 15.0
+HISTORY_GUST_DISTANCE_WEIGHT = 1.5
 
 CONFIDENCE_GRADES = (
     (10.0, "A", "10ポイント以内"),

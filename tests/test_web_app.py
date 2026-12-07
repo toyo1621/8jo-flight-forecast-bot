@@ -1567,6 +1567,8 @@ def test_index_renders_forecast():
         "warning_msg": "なし",
         "data_count": 10,
         "step_used": 1,
+        "history_selection": {"label": "風向差±20°・平均風速差±3m/s・最大瞬間風速差±5m/s",
+                              "gust_distance_weight": 1.5},
     }
     with (
         patch("flight_forecast.web_app.fetch_forecast", return_value=SAMPLE_WEATHER),
@@ -1626,6 +1628,7 @@ def test_index_renders_forecast():
     assert "気象業務法への配慮" in body
     assert "予報気象情報" in body
     assert "モデル別リスク" in body
+    assert "候補全件・突風の近さを重視（距離の重み 1.5倍）" in body
     assert "計算対象の過去実績（最大10件・気象条件が近い順）" in body
     assert "6ポイント以内" not in body
 
