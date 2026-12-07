@@ -99,6 +99,25 @@ def test_order_is_direction_then_speed_then_gust_then_date():
         (0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0)]
 
 
+def test_display_ranks_candidates_by_wind_similarity_before_taking_ten():
+    weather = row(wind_gusts=19)
+    history = [
+        row(date=f"2026-08-{day:02}", wind_gusts=14, status="欠航" if day == 1 else "運航")
+        for day in range(1, 11)
+    ]
+    close_gust = row(date="2026-07-30", wind_direction=355, wind_speed=7, wind_gusts=18)
+    outside = row(date="2026-07-31", wind_direction=20, wind_gusts=19, status="欠航")
+    history += [close_gust, outside]
+
+    details = find_similar_flights("ANA1891", weather, history=history)
+    assert [r["date"] for r in details] == [
+        close_gust["date"], *(f"2026-08-{day:02}" for day in range(10, 1, -1))
+    ]
+    result = predict_flight_probability(350, 6, 19, 20, 15, flight_number="ANA1891", history=history)
+    assert result["data_count"] == 11
+    assert result["base_probability"] == 90.9
+
+
 def test_missing_forecast_gust_is_not_zero_and_old_tuples_are_not_inferred():
     assert predict_flight_probability(350, 6, None, 20, 15, history=[row()] * 5)["calculation_status"] == "weather_missing"
     assert select_history([("運航", 350, 6)] * 5, "ANA1891", row()) == []

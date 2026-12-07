@@ -738,6 +738,9 @@ footer {
 .wind-trend-table th:last-child, .wind-trend-table td:last-child { border-right: 0; }
 .wind-trend-table thead th { color: #dff5ff; background: rgba(16, 53, 78, .92); font-size: .68rem; line-height: 1.4; }
 .wind-trend-table tbody th { width: 92px; color: #effaff; background: rgba(12, 43, 64, .88); }
+.wind-page .wind-trend-table { border-collapse: separate; border-spacing: 0; }
+.wind-page .wind-trend-table tr > :first-child { position: sticky; left: 0; z-index: 1; width: 88px; background: #0c2b40; }
+.wind-page .wind-trend-table thead tr > :first-child { background: #10354e; }
 .visibility-trend-table tbody th { width: 42%; }
 .wind-trend-table tbody th strong, .wind-trend-table tbody th small, .wind-rate strong, .wind-rate small { display: block; }
 .wind-trend-table tbody th strong { font-size: .78rem; }

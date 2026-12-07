@@ -65,3 +65,8 @@ def select_history_with_metadata(history, flight_number, weather):
 
 def select_history(history, flight_number, weather):
     return select_history_with_metadata(history, flight_number, weather)[0]
+
+
+def history_display_distance(row):
+    angle, speed, gust = row["wind_differences"]
+    return angle / ANGLE_LIMIT + speed / SPEED_LIMIT + 2 * gust / GUST_LIMIT

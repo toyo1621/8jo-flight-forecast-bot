@@ -193,6 +193,7 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     assert 'href="../wind/"' in visibility_html
     wind_html = (tmp_path / "wind" / "index.html").read_text(encoding="utf-8")
     assert "風向・風速別の欠航傾向" in wind_html
+    assert "14m/s以上" in wind_html and "25m/s以上" in wind_html
     assert "風が原因と確認された欠航率ではありません" in wind_html
     assert "実績から読み取れること・読み取れないこと" in wind_html
     import json
