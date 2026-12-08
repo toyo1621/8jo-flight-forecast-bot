@@ -59,3 +59,22 @@ def test_weekly_evidence_keeps_missing_slots_scores_and_airline_announcements_di
     assert "数値補正なし" in reasons
     assert 'href="forecast/2027-01-02/#flight-2027-01-02-ANA1895"' in reasons
     assert 'href="forecast/2027-01-02/#flight-2027-01-02-ANA1893"' not in reasons
+
+
+def test_compact_model_scores_are_only_on_the_near_cards():
+    today = date(2026, 12, 8)
+    flight = {"raw_number": "ANA1891", "number": "ANA1891(1便)", "time": "08:30",
+              "probability": 70.1, "jma_probability": 70.1, "gfs_probability": 68.5, "ecmwf_probability": 71.3}
+    days = [
+        {"date": f"2026-12-{day:02}", "date_label": f"12/{day}", "weekday": "火", "confidence": {}, "flights": [
+            decorate_flight_for_display({**flight, **extra})
+        ]}
+        for day, extra in [(8, {}), (9, {"ecmwf_probability": None}),
+                           (10, {"calculation_status": "expired"}), (11, {})]
+    ]
+    with app.app_context():
+        html = render_template("index.html", board=build_forecast_board(days, today), page_variant="home")
+    assert html.count('class="forecast-tile__models"') == 2
+    assert html.count('src="static/flags/us.svg" alt="GFS" width="14" height="10"><span>68.5</span>') == 2
+    assert html.count('src="static/flags/eu.svg" alt="ECMWF" width="14" height="10"><span>71.3</span>') == 1
+    assert "height=\"10\"><span>70.1</span>" not in html

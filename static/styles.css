@@ -299,6 +299,22 @@ h1 {
 .forecast-tile__score .probability-symbol { min-width: 0; margin: 0; font-size: 1.45rem; color: inherit; text-shadow: none; }
 .forecast-tile__score .score-unit { font-size: .85rem; color: #c6dce1; }
 .forecast-tile--cancelled .forecast-tile__score .score-unit { color: inherit; }
+.forecast-tile__models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  margin: 3px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #c6dce1;
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.forecast-tile__models li { display: inline-flex; align-items: center; gap: 4px; }
+.forecast-tile__models img { display: block; object-fit: contain; }
+.forecast-tile--cancelled .forecast-tile__models { color: #a6b0ba; }
 .forecast-tile__empty { font-size: 1.2rem; font-weight: 750; line-height: 1.7; color: #c9d3da; }
 .forecast-tile--cancelled .forecast-tile__empty { color: #8e99a3; }
 .forecast-tile__official { color: #ffd08b; font-size: .85rem; font-weight: 800; }
@@ -408,6 +424,7 @@ h1 {
   .forecast-tile__result { justify-items: end; text-align: right; }
   .forecast-tile__score { justify-content: end; font-size: 1.65rem; }
   .forecast-tile__score .probability-symbol { font-size: 1.15rem; }
+  .forecast-tile__models { justify-content: end; }
   .forecast-tile__footer { grid-column: 1 / -1; padding-top: 1px; }
   .forecast-week { margin-top: 12px; }
   .week-grid { grid-template-columns: minmax(4.6rem, 1.1fr) repeat(3, minmax(0, 1fr)) 1.65rem; gap: 2px; padding: 0 5px; }

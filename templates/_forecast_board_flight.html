@@ -19,6 +19,14 @@
     {% else %}
       <p class="forecast-tile__empty">{{ '予測表示終了' if expired else '算出不可' }}</p>
     {% endif %}
+    {% set comparisons = flight.model_probabilities|default([])|rejectattr('label', 'equalto', 'JMA')|list if not expired else [] %}
+    {% if comparisons %}
+      <ul class="forecast-tile__models" aria-label="比較モデルの運航参考スコア">
+        {% for model in comparisons %}
+          <li><img src="{{ asset_prefix }}{{ model.flag_path }}" alt="{{ model.label }}" width="14" height="10"><span>{{ model.probability }}</span></li>
+        {% endfor %}
+      </ul>
+    {% endif %}
   </div>
   {% set warning = flight.warning_msg|default('', true) %}
   {% set has_warning = warning and warning not in ['なし', '特になし'] %}
