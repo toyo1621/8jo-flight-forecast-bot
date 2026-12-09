@@ -1619,13 +1619,11 @@ def test_index_renders_forecast():
     assert "暮らしの中で繰り返し向き合う課題" in body
     assert 'href="about/">制作の背景・運営方針</a>' in body
     assert "ざっくりどういう仕組みか" in body
-    assert "GFS・ECMWFを混ぜずにモデル別" in body
-    assert "日本周辺の短期予報を重視してJMAを主予報" in body
+    assert '<a href="guide/">見方・計算方法</a>にまとめています' in body
     assert "八丈島・東京方面 台風影響目安" in body
-    assert "参考スコアに0.9・0.8・0.7を掛けます" in body
-    assert "運航参考スコア60未満の便はオレンジ" in body
-    assert "GitHub Actionsで日中は1時間ごと、夜間は3時間ごとの再計算を予定" in body
     assert "気象業務法への配慮" in body
+    assert 'href="https://www.jma.go.jp/jma/kishou/minkan/kyoka.html"' in body
+    assert "適法性を保証するものではありません" in body
     assert "予報気象情報" in body
     assert "モデル別リスク" in body
     assert "候補全件・突風の近さを重視（距離の重み 1.5倍）" in body
