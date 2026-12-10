@@ -1617,6 +1617,7 @@ def test_index_renders_forecast():
     assert "なぜ作ったか" in body
     assert "八丈島で暮らす私にとって" in body
     assert "暮らしの中で繰り返し向き合う課題" in body
+    assert "永久無料でご利用いただけます" in body
     assert 'href="about/">制作の背景・運営方針</a>' in body
     assert "ざっくりどういう仕組みか" in body
     assert '<a href="guide/">見方・計算方法</a>にまとめています' in body
