@@ -156,7 +156,7 @@ Repository Variablesの`GCP_WORKLOAD_IDENTITY_PROVIDER`と`GCP_SERVICE_ACCOUNT`�
 
 1. BigQueryで対象行と出典を確認します。
 2. 正しい値を確認できた場合だけ修正します。
-3. 未取得・未対応ステータスなら`--cleanup-only`を使用します。
+3. 未取得・未対応ステータスなら`--cleanup-only`で対象件数を確認します。削除は`--cleanup-apply`と理由の明示が必要です。
 4. 必要ならCSVを修正し、`python -m flight_forecast.import_user_csv --csv path/to/data.csv`でBigQueryへ再投入します。
 5. `python -m flight_forecast.data_quality --format markdown --output data_quality_report.md --fail-on error`で再確認します。
 
@@ -169,7 +169,7 @@ python -m flight_forecast.data_quality --format markdown --output data_quality_r
 python -m flight_forecast.build_static
 ```
 
-品質検査と静的生成にはBigQuery Application Default Credentialsが必要です。
+品質検査と静的生成にはBigQuery Application Default Credentialsが必要です。静的生成は予測スナップショットと公開候補をBigQueryへ保存するため、プレビューだけなら本番データセットで実行しないでください。[Webの手順](web.md)を参照してください。
 
 ## 予測スナップショット
 
@@ -215,13 +215,7 @@ python -m flight_forecast.backfill_bigquery_precipitation --apply
 
 ## Pythonコマンドの配置
 
-Python本体は`flight_forecast/`、テストは`tests/`です。リポジトリ直下から
-`python -m flight_forecast.<モジュール名>`で実行してください。
-外部の手動ジョブやcronで旧`python <ファイル名>.py`を使っている場合も更新します。
-Flaskは`flask --app flight_forecast.web_app run`、Gunicornは
-`gunicorn flight_forecast.web_app:app`です。
-キャッシュ、公開成果物、BigQueryテーブルに移行は必要ありません。
-ロールバックはこの配置変更をrevertして再デプロイし、外部ジョブの起動コマンドも戻します。
+Pythonコマンドはリポジトリ直下から`python -m flight_forecast.<モジュール名>`で実行します。セットアップと主要ファイルは[開発ガイド](development.md)にまとめています。
 
 ## 公開後確認
 

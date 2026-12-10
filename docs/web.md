@@ -1,17 +1,13 @@
 # Web application
 
-The Flask application renders an 11-day statistical reference for the three daily ANA flights from Haneda to Hachijojima. The displayed percentages are uncalibrated statistical reference values, not validated probabilities.
+The Flask preview and the static generator share the presentation code. The generator builds up to eleven forecast dates for three ANA flights from Haneda to Hachijojima. The homepage displays cards for the first three days and a compact table for days three through seven. Values are reference scores, not flight probabilities.
 
 ## Run locally
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt
-flask --app flight_forecast.web_app run
-```
+Install dependencies using the [development guide](development.md), then run
+`flask --app flight_forecast.web_app run` from the repository root.
 
-Open <http://127.0.0.1:5000/>. BigQuery Application Default Credentials are required because operational history is read only from BigQuery.
+Open <http://127.0.0.1:5000/>. Live inputs require access to forecast APIs and BigQuery via Application Default Credentials. Use a non-production dataset with your own configuration for development.
 
 ## Static build and GitHub Pages
 
@@ -19,12 +15,17 @@ Open <http://127.0.0.1:5000/>. BigQuery Application Default Credentials are requ
 python -m flight_forecast.build_static
 ```
 
-The `Deploy forecast site to Pages` workflow builds `dist/` every six hours and deploys it to GitHub Pages. The displayed update time is the acquisition time of the forecast bundle actually in use. A main forecast cache is accepted only when it is at most seven hours old.
+The [Pages workflow](../.github/workflows/pages.yml) builds and deploys `dist/` on the [configured schedule](../README.md) and on pushes to `main` or manual runs. The displayed update time is the acquisition time of the forecast bundle actually in use, not the page generation time. A main forecast cache is accepted only when it is at most seven hours old.
 
-The build also creates permanent `/forecast/YYYY-MM-DD/` archives for past dates,
-plus `/history/`, `/about/`, `/privacy/`, and a custom `404.html`. Archive pages use
-the final public snapshot recorded before the flight forecast time and join actual
-outcomes with a `LEFT JOIN`; an unavailable outcome is shown as unavailable.
+**The build command writes prediction snapshots and publication candidates to
+the configured BigQuery dataset.** Do not run it against a production dataset
+just to preview a change. For an offline build test, use the fixture-based
+tests in `tests/`.
+
+The build creates date pages as well as `/history/`, `/wind/`, `/visibility/`,
+`/about/`, `/privacy/`, and a custom `404.html`. Public archives cover the
+[previous two calendar months](history_page.md); an unverified flight outcome
+is not treated as a cancellation.
 
 `python -m flight_forecast.validate_static_site dist` checks that every sitemap URL exists, canonical
 URLs match, descriptions and H1 elements are present, JSON-LD parses, and internal
