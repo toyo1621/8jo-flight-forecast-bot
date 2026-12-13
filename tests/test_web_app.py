@@ -922,15 +922,15 @@ def test_adjusted_visibility_factor_keeps_heavy_rain_and_gust_penalties():
     assert result["probability"] == 50.5
 
 
-def test_precipitation_from_two_mm_adds_rain_risk():
+def test_light_rain_compounds_with_southerly_wind_risk():
     history = [{"status": "通常", "wind_direction": 180.0, "wind_speed": 5.0, "wind_gusts": 10.0}] * 10
     with patch("flight_forecast.forecast_engine.load_history", return_value=history):
         dry = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, precipitation=1.49)
         rainy = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, precipitation=2.0)
 
     assert dry["probability"] == 90.0
-    assert rainy["probability"] == 76.5
-    assert "降水注意" in rainy["warning_msg"]
+    assert rainy["probability"] == 81.0
+    assert "降水注意弱" in rainy["warning_msg"]
 
 
 def test_southerly_wind_warning_includes_boundary_values():
