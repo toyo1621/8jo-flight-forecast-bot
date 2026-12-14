@@ -23,7 +23,7 @@
       <p class="page-nav"><a href="../../">トップページへ｜今日の八丈島便の運航目安を見る</a></p>
       <p class="about-label">FLIGHT GUIDE</p>
       <h1>{{ page.label }}の運航目安・過去実績</h1>
-      <p class="lead">羽田空港から八丈島空港へ向かう{{ page.number }}便（{{ page.arrival_time }}着）の直近予報と、公開後に確認できた運航結果です。</p>
+      <p class="lead">羽田空港から八丈島空港へ向かう{{ page.number }}便（{{ page.arrival_time }}着{% if page.winter_schedule %}・冬ダイヤ{% endif %}）の直近予報と、公開後に確認できた運航結果です。</p>
     </header>
 
     <section class="archive-note" aria-labelledby="flight-note-title">
@@ -37,7 +37,7 @@
         <ol class="archive-index">
           {% for item in page.forecasts %}
             <li><a href="../../forecast/{{ item.day.date }}/#flight-{{ item.day.date }}-{{ page.number }}">
-              <time datetime="{{ item.day.date }}">{{ item.day.date_label }}（{{ item.day.weekday }}）{{ page.arrival_time }}着</time>
+              <time datetime="{{ item.day.date }}">{{ item.day.date_label }}（{{ item.day.weekday }}）{{ item.flight.time }}着</time>
               <span>{% if item.flight.service_announcement %}<strong class="service-status">{{ item.flight.service_announcement.flight_label }}</strong>｜{% endif %}{% if item.flight.calculation_status == "available" %}<span class="{% if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}">{{ '×' if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' else item.flight.probability_symbol }} {{ item.flight.probability }} / 100</span>{% else %}<span class="{% if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}">算出不可</span>{% endif %}{% if item.flight.warning_msg and item.flight.warning_msg not in ["なし", "特になし"] %}｜{{ item.flight.warning_msg }}{% endif %}</span>
             </a></li>
           {% endfor %}

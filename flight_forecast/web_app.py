@@ -8,7 +8,6 @@ from flask import Flask, render_template
 
 from flight_forecast.app_config import (
     ENSEMBLE_FORECAST_URL,
-    FLIGHTS,
     FORECAST_CONFIG_VERSION,
     FORECAST_DAYS,
     HACHIJO_AIRPORT_LATITUDE,
@@ -22,6 +21,8 @@ from flight_forecast.app_config import (
     TYPHOON_IMPACT_MULTIPLIERS,
     TYPHOON_IMPACT_SOURCE,
     TYPHOON_NUMERIC_ADJUSTMENT_ENABLED,
+    flights_on,
+    winter_schedule,
 )
 from flight_forecast.clients.open_meteo import (
     fetch_deterministic_forecast as client_fetch_deterministic_forecast,
@@ -449,7 +450,7 @@ def _has_usable_forecast_weather(weather, current_time=None):
         f"{date_string}T{flight['forecast_hour']:02d}:00"
         for date_string in sorted({timestamp[:10] for timestamp in weather})
         if date_string >= today
-        for flight in FLIGHTS
+        for flight in flights_on(date_string)
         if not _flight_display_expired(date_string, flight["time"], current_time)
     ]
     # Completed flights must not mask missing inputs for the remaining forecast.
@@ -605,7 +606,7 @@ def build_daily_forecasts(
         typhoon_impact = typhoon_impacts_by_date.get(date_string)
         day_announcement = service_announcement(date_string)
         flights = []
-        for flight in FLIGHTS:
+        for flight in flights_on(date.date()):
             if date.date() == current_time.date() and _flight_display_expired(
                 date_string, flight["time"], current_time
             ):
@@ -743,6 +744,7 @@ def build_daily_forecasts(
                     "date_label": f"{date.month}/{date.day}",
                     "weekday": "月火水木金土日"[date.weekday()],
                     "flights": flights,
+                    "winter_schedule": winter_schedule(date.date()),
                     "service_announcement": day_announcement,
                     "confidence": day_confidence,
                     "available_flight_count": sum(

@@ -2,9 +2,10 @@ import math
 from datetime import timedelta
 
 from flight_forecast.app_config import (
-    FLIGHTS,
     LOW_PROBABILITY_THRESHOLD,
+    flights_on,
     probability_symbol,
+    winter_schedule,
 )
 
 MODEL_PROBABILITY_DISPLAY = (
@@ -29,9 +30,12 @@ def score_factor_labels(weather_factors, typhoon_factor=None):
 
 def build_forecast_board(days, today):
     near, week = [], []
-    board = {"reference_date": today.isoformat(), "near": near, "week": week, "schedule": FLIGHTS}
+    board = {"reference_date": today.isoformat(), "near": near, "week": week,
+             "winter_schedule": winter_schedule(today)}
     by_date = {day["date"]: day for day in days}
     dates = [today + timedelta(days=offset) for offset in range(8)]
+    board["schedule"] = flights_on(dates[3])
+    board["mixed_week"] = board["schedule"] != flights_on(dates[-1])
     if not any(date.isoformat() in by_date for date in dates):
         return board
     for offset, date in enumerate(dates):
@@ -45,7 +49,7 @@ def build_forecast_board(days, today):
         else:
             by_number = {f["raw_number"]: f for f in day["flights"]}
             slots = []
-            for spec in FLIGHTS:
+            for spec in flights_on(date):
                 flight = by_number.get(spec["number"])
                 labels = score_factor_labels(
                     flight.get("weather_factors"),

@@ -1,5 +1,5 @@
 import os
-from datetime import timedelta, timezone
+from datetime import date, timedelta, timezone
 
 JST = timezone(timedelta(hours=9))
 
@@ -17,6 +17,21 @@ FLIGHTS = (
     {"number": "ANA1893", "time": "13:10", "forecast_hour": 13},
     {"number": "ANA1895", "time": "16:40", "forecast_hour": 17},
 )
+
+WINTER_ARRIVALS = {"ANA1891": "08:20", "ANA1893": "13:25", "ANA1895": "16:50"}
+
+
+def winter_schedule(day):
+    if isinstance(day, str):
+        day = date.fromisoformat(day)
+    return date(2026, 10, 25) <= day <= date(2027, 3, 27)
+
+
+def flights_on(day):
+    if not winter_schedule(day):
+        return FLIGHTS
+    return tuple({**flight, "time": WINTER_ARRIVALS[flight["number"]]} for flight in FLIGHTS)
+
 
 MAX_PROBABILITY = 97.0
 LOW_PROBABILITY_THRESHOLD = 60.0

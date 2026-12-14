@@ -31,7 +31,7 @@
       {% endif %}
       <p class="about-label">FORECAST ARCHIVE</p>
       <h1>{{ day.long_date_label }}の公開時予測と運航結果</h1>
-      <p class="lead">羽田発・八丈島行きANA3便について、公開していた参考スコアと、その後確認できた運航結果を残しています。</p>
+      <p class="lead">羽田発・八丈島行きANA3便{% if day.winter_schedule %}（冬ダイヤ）{% endif %}について、公開していた参考スコアと、その後確認できた運航結果を残しています。</p>
     </header>
 
     <section class="archive-note" aria-labelledby="archive-note-title">

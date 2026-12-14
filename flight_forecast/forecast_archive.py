@@ -3,7 +3,12 @@ import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from flight_forecast.app_config import FLIGHTS, JST, probability_symbol
+from flight_forecast.app_config import (
+    JST,
+    flights_on,
+    probability_symbol,
+    winter_schedule,
+)
 from flight_forecast.flight_metadata import (
     NON_OPERATED_STATUSES,
     OPERATED_STATUSES,
@@ -133,7 +138,7 @@ def build_archive_days(rows):
     for date_string in sorted(grouped, reverse=True):
         parsed_date = date.fromisoformat(date_string)
         flights = []
-        for spec in FLIGHTS:
+        for spec in flights_on(parsed_date):
             number = spec["number"]
             model_rows = grouped[date_string].get(number, {})
             primary = model_rows.get("jma_seamless")
@@ -192,6 +197,7 @@ def build_archive_days(rows):
             {
                 "date": date_string,
                 "month": date_string[:7],
+                "winter_schedule": winter_schedule(parsed_date),
                 "date_label": f"{parsed_date.month}/{parsed_date.day}",
                 "long_date_label": f"{parsed_date.year}年{parsed_date.month}月{parsed_date.day}日",
                 "weekday": WEEKDAYS[parsed_date.weekday()],
