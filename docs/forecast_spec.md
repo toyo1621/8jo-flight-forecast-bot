@@ -104,6 +104,6 @@ GFS最大31メンバーとECMWF最大31メンバーを混ぜず、モデル別�
 - 入力`NULL`で既存の正常な気象値を上書きしません。
 - 同一ステータスの既知欠航理由を`未確認`で上書きしません。
 - 予測スナップショットの`weather_field_sources_json`には、JMA主予報、Open-Meteo補足、欠測、旧データの出所不明をフィールド単位で保存します。
-- 便・到着時刻・予報参照時刻は`app_config.FLIGHTS`を唯一の情報源とします。
+- 搭乗日（JST）の定刻は`app_config.flights_on`に集約します。[ANA 2026/10/25〜2027/1/31](https://www.ana.co.jp/guide/plan/airinfo/dom-timetable/pdf/timetable_tokyo_20261025_20270131.pdf#page=7)・[2027/2/1〜3/27](https://www.ana.co.jp/guide/plan/airinfo/dom-timetable/pdf/timetable_tokyo_20270201_20270327.pdf#page=6)の冬ダイヤは08:20、13:25、16:50着。期間外は従来設定。次期ダイヤは切替前に再確認してください。
 - 予報参照時刻はANA1891が8時、ANA1893が13時、ANA1895が17時です。
 - 表示する更新時刻は、実際に使用している予報バンドルの取得時刻です。

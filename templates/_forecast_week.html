@@ -6,7 +6,7 @@
   <div class="week-grid week-columns" aria-hidden="true">
     <span>日付</span>
     {% for spec in board.schedule %}
-      <span><b>{{ loop.index }}便</b><small>{{ spec.time }} 着</small></span>
+      <span><b>{{ loop.index }}便</b>{% if not board.mixed_week %}<small>{{ spec.time }} 着</small>{% endif %}</span>
     {% endfor %}
     <span>根拠</span>
   </div>

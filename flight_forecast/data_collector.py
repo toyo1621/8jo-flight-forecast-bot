@@ -14,6 +14,7 @@ from flight_forecast.app_config import (
     HACHIJO_AIRPORT_LATITUDE,
     HACHIJO_AIRPORT_LONGITUDE,
     JST,
+    flights_on,
 )
 from flight_forecast.bigquery_storage import (
     cleanup_unresolved_status_rows,
@@ -41,15 +42,7 @@ REQUIRED_WEATHER_FIELDS = (
     "visibility",
     "precipitation",
 )
-FLIGHTS_SCHEDULE = tuple(
-    {
-        "flight_number": flight["number"],
-        "scheduled_time": flight["time"],
-        "target_hour": flight["forecast_hour"],
-    }
-    for flight in FLIGHTS
-)
-SCHEDULE_BY_NUMBER = {flight["flight_number"]: flight for flight in FLIGHTS_SCHEDULE}
+SCHEDULE_BY_NUMBER = {flight["number"]: flight for flight in FLIGHTS}
 
 STATUS_MAPPING = FINAL_STATUSES
 STORED_STATUSES = VALID_STORED_STATUSES
@@ -196,10 +189,12 @@ def get_scheduled_flights(date_str, default_status=None):
     return [
         {
             "date": date_str,
-            **flight,
+            "flight_number": flight["number"],
+            "scheduled_time": flight["time"],
+            "target_hour": flight["forecast_hour"],
             **({"status": default_status} if default_status is not None else {}),
         }
-        for flight in FLIGHTS_SCHEDULE
+        for flight in flights_on(date_str)
     ]
 
 

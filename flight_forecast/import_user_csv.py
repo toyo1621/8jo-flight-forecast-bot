@@ -7,24 +7,17 @@ from pathlib import Path
 import requests
 
 from flight_forecast.app_config import (
-    FLIGHTS,
     HACHIJO_AIRPORT_LATITUDE,
     HACHIJO_AIRPORT_LONGITUDE,
     JST,
+    flights_on,
 )
 from flight_forecast.bigquery_storage import upsert_flight_weather_logs
 
 DEFAULT_CSV_FILE = "user_raw_data.csv"
 UNKNOWN_REASON = "未確認"
-FLIGHT_MAPPING = tuple(
-    {
-        "col_idx": index,
-        "flight_number": flight["number"],
-        "scheduled_time": flight["time"],
-        "target_hour": flight["forecast_hour"],
-    }
-    for index, flight in enumerate(FLIGHTS, start=1)
-)
+
+
 def parse_date_range(date_str):
     date_str = date_str.strip()
     if "〜" not in date_str:
@@ -148,22 +141,22 @@ def build_import_items(raw_records, weather_map):
     items = []
     for record in raw_records:
         for date_str in record["dates"]:
-            for flight in FLIGHT_MAPPING:
-                status, status_reason = parse_status(record["statuses"][flight["col_idx"] - 1])
+            for index, flight in enumerate(flights_on(date_str)):
+                status, status_reason = parse_status(record["statuses"][index])
                 if status is None:
                     continue
-                weather = weather_map.get((date_str, flight["target_hour"]))
+                weather = weather_map.get((date_str, flight["forecast_hour"]))
                 if weather is None:
                     raise RuntimeError(
-                        f"{date_str} {flight['flight_number']}の気象データが欠測しているため、取り込みを中止します。"
+                        f"{date_str} {flight['number']}の気象データが欠測しているため、取り込みを中止します。"
                     )
                 if status in {"欠航", "条件付き→引返欠航"}:
                     status_reason = status_reason or UNKNOWN_REASON
                 items.append(
                     {
                         "date": date_str,
-                        "flight_number": flight["flight_number"],
-                        "scheduled_time": flight["scheduled_time"],
+                        "flight_number": flight["number"],
+                        "scheduled_time": flight["time"],
                         "status": status,
                         "status_reason": status_reason,
                         "status_reason_source": "csv_import"

@@ -7,10 +7,11 @@ from flask import render_template
 
 from flight_forecast.access_stats import load_access_stats
 from flight_forecast.app_config import (
-    FLIGHTS,
     FORECAST_CONFIG_VERSION,
     JST,
     LOW_PROBABILITY_THRESHOLD,
+    flights_on,
+    winter_schedule,
 )
 from flight_forecast.bigquery_storage import (
     fetch_detailed_history,
@@ -245,7 +246,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         for day in historical_days
     ]
     flight_pages = []
-    for position, flight_spec in enumerate(FLIGHTS, start=1):
+    for position, flight_spec in enumerate(flights_on(today), start=1):
         number = flight_spec["number"]
         slug = number.lower()
         page_url = f"{FLIGHTS_URL}{slug}/"
@@ -275,6 +276,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
                 "label": f"{number}（{position}便）",
                 "position": position,
                 "arrival_time": flight_spec["time"],
+                "winter_schedule": winter_schedule(today),
                 "forecasts": forecasts,
                 "records": records[:12],
                 "confirmed_count": len(confirmed_records),

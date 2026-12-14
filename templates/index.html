@@ -52,7 +52,7 @@
       {% else %}
         <p class="eyebrow">HND / HAC</p>
         <h1>{{ page_heading }}</h1>
-        <p class="lead">羽田発ANA3便｜天気・台風・過去実績</p>
+        <p class="lead">羽田発ANA3便{% if is_home and board.winter_schedule %}（冬ダイヤ）{% endif %}｜天気・台風・過去実績</p>
         <p class="updated">予報取得 {{ updated_at }}</p>
         <details class="quick-guide">
           <summary>
@@ -76,7 +76,7 @@
       {% if today %}
         <div class="today-summary-header">
           <div>
-            <p class="summary-kicker">{% if page_variant == "date" %}選択した日{% else %}最初に確認{% endif %}</p>
+            <p class="summary-kicker">{% if page_variant == "date" %}選択した日{% else %}最初に確認{% endif %}{% if today.winter_schedule %}（冬ダイヤ）{% endif %}</p>
             <h2 id="today-summary-title">{% if page_variant == "date" %}{{ today.date_label }}の運航目安{% else %}今日の運航目安{% endif %}</h2>
           </div>
           <time datetime="{{ today.date }}">{{ today.date_label }} ({{ today.weekday }})</time>
