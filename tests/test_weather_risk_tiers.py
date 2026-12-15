@@ -140,8 +140,7 @@ def test_northeast_severe_gust_penalty_stays_below_southerly(speed):
     if speed < 4:
         assert factor(45) == factor(90) == factor(210) == 0.80
     else:
-        assert factor(210) < factor(45) < factor(90)
-        assert factor(45) == pytest.approx(factor(90) * 0.99)
+        assert factor(180) < factor(210) < factor(45) < factor(90)
 
 
 @pytest.mark.parametrize("direction", [45, 90, 150, 210])

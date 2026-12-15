@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from flight_forecast.app_config import (
     LOW_PROBABILITY_THRESHOLD,
+    directional_wind_level,
     flights_on,
     is_northeast_gust,
     probability_symbol,
@@ -88,7 +89,12 @@ def decorate_flight_for_display(flight):
         and valid_wind(flight)
         and is_northeast_gust(flight["wind_direction"], flight["wind_gusts"])
     ):
-        decorated["northeast_gust_notice"] = "北東寄りの風に注意"
+        level = directional_wind_level(flight["wind_speed"])
+        decorated["northeast_gust_notice"] = (
+            f"北東風リスク{('小', '中', '大')[level]}"
+            if level is not None and calculation_status == "available"
+            else "北東寄りの風に注意"
+        )
     decorated["model_probabilities"] = []
     for field, risk_field, label, flag_path, flag_alt in MODEL_PROBABILITY_DISPLAY:
         value = flight.get(field)
