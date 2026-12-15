@@ -51,6 +51,9 @@
                     <div><dt>適用係数</dt><dd class="week-factors">{% for factor in slot.factors %}<span>{{ factor }}</span> {% else %}{{ '気象補正なし' if flight.weather_factors is mapping else '記録なし' }}{% endfor %}</dd></div>
                   {% endif %}
                 </dl>
+                {% if flight.northeast_gust_notice %}
+                  <p class="week-proof__reason"><strong>{{ flight.northeast_gust_notice }}</strong></p>
+                {% endif %}
                 {% if not available %}
                   <p class="week-proof__reason">{{ flight.calculation_unavailable_reason or flight.warning_msg or '算出できない理由の記録はありません。' }}</p>
                 {% elif flight.warning_msg and flight.warning_msg not in ['なし', '特になし'] %}

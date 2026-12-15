@@ -606,7 +606,8 @@ def build_daily_forecasts(
         typhoon_impact = typhoon_impacts_by_date.get(date_string)
         day_announcement = service_announcement(date_string)
         flights = []
-        for flight in flights_on(date.date()):
+        for spec in flights_on(date.date()):
+            flight = {**spec, "service_announcement": service_announcement(date_string, spec["number"])}
             if date.date() == current_time.date() and _flight_display_expired(
                 date_string, flight["time"], current_time
             ):
@@ -621,9 +622,6 @@ def build_daily_forecasts(
                         "warning_msg": "便の表示時刻を過ぎています。",
                         "similar_history": [],
                     }
-                )
-                decorated["service_announcement"] = service_announcement(
-                    date_string, flight["number"]
                 )
                 flights.append(decorated)
                 continue
@@ -647,9 +645,6 @@ def build_daily_forecasts(
                         "warning_msg": "必須気象データが欠測しています。",
                         "similar_history": [],
                     }
-                )
-                decorated["service_announcement"] = service_announcement(
-                    date_string, flight["number"]
                 )
                 flights.append(decorated)
                 continue
@@ -715,9 +710,6 @@ def build_daily_forecasts(
                     "_ensemble_member_inputs": member_inputs,
                     "wind_direction_label": wind_direction_label(weather["wind_direction"]),
                 }
-            )
-            decorated["service_announcement"] = service_announcement(
-                date_string, flight["number"]
             )
             flights.append(decorated)
         if flights:

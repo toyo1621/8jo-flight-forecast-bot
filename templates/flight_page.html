@@ -38,7 +38,18 @@
           {% for item in page.forecasts %}
             <li><a href="../../forecast/{{ item.day.date }}/#flight-{{ item.day.date }}-{{ page.number }}">
               <time datetime="{{ item.day.date }}">{{ item.day.date_label }}（{{ item.day.weekday }}）{{ item.flight.time }}着</time>
-              <span>{% if item.flight.service_announcement %}<strong class="service-status">{{ item.flight.service_announcement.flight_label }}</strong>｜{% endif %}{% if item.flight.calculation_status == "available" %}<span class="{% if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}">{{ '×' if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' else item.flight.probability_symbol }} {{ item.flight.probability }} / 100</span>{% else %}<span class="{% if item.flight.service_announcement and item.flight.service_announcement.status == 'cancelled' %}score-value--cancelled{% endif %}">算出不可</span>{% endif %}{% if item.flight.warning_msg and item.flight.warning_msg not in ["なし", "特になし"] %}｜{{ item.flight.warning_msg }}{% endif %}</span>
+              {% set flight = item.flight %}
+              {% set cancelled = flight.service_announcement and flight.service_announcement.status == 'cancelled' %}
+              <span>
+                {% if flight.service_announcement %}<strong class="service-status">{{ flight.service_announcement.flight_label }}</strong>｜{% endif %}
+                <span class="{% if cancelled %}score-value--cancelled{% endif %}">
+                  {%- if flight.calculation_status == "available" -%}
+                    {{ '×' if cancelled else flight.probability_symbol }} {{ flight.probability }} / 100
+                  {%- else -%}算出不可{%- endif -%}
+                </span>
+                {%- if flight.northeast_gust_notice %}｜<strong>{{ flight.northeast_gust_notice }}</strong>{% endif %}
+                {%- if flight.warning_msg and flight.warning_msg not in ["なし", "特になし"] %}｜{{ flight.warning_msg }}{% endif %}
+              </span>
             </a></li>
           {% endfor %}
         </ol>

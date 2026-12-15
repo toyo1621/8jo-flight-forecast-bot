@@ -3,10 +3,12 @@ from datetime import timedelta
 
 from flight_forecast.app_config import (
     LOW_PROBABILITY_THRESHOLD,
+    SEVERE_GUST_RISK_MS,
     flights_on,
     probability_symbol,
     winter_schedule,
 )
+from flight_forecast.history_selection import valid_wind
 
 MODEL_PROBABILITY_DISPLAY = (
     ("gfs_probability", "gfs_risk", "GFS", "static/flags/us.svg", "US"),
@@ -79,6 +81,14 @@ def decorate_flight_for_display(flight):
         and probability is not None
         and probability < LOW_PROBABILITY_THRESHOLD
     )
+    if (
+        calculation_status in {"available", "insufficient_history"}
+        and (flight.get("service_announcement") or {}).get("status") != "cancelled"
+        and valid_wind(flight)
+        and 30 <= flight["wind_direction"] <= 60
+        and flight["wind_gusts"] >= SEVERE_GUST_RISK_MS
+    ):
+        decorated["northeast_gust_notice"] = "北東寄りの強い突風に注意"
     decorated["model_probabilities"] = []
     for field, risk_field, label, flag_path, flag_alt in MODEL_PROBABILITY_DISPLAY:
         value = flight.get(field)
