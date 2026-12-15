@@ -15,6 +15,7 @@ from flight_forecast.app_config import (
     MODERATE_VISIBILITY_RISK_KM,
     MODERATE_WIND_PROBABILITY_MULTIPLIER,
     MODERATE_WIND_RISK_MS,
+    NORTHEAST_GUST_MULTIPLIER,
     PRECIPITATION_PROBABILITY_MULTIPLIER,
     PRECIPITATION_RISK_MM,
     SECONDARY_WIND_PENALTY_WEIGHT,
@@ -39,6 +40,7 @@ from flight_forecast.app_config import (
     VISIBILITY_RISK_KM,
     WIND_PROBABILITY_MULTIPLIER,
     WIND_RISK_MS,
+    is_northeast_gust,
 )
 from flight_forecast.bigquery_storage import fetch_detailed_history
 from flight_forecast.flight_metadata import OPERATED_STATUSES
@@ -287,11 +289,14 @@ def predict_flight_probability(
         combined_wind_factors[key] = mean_wind_factors[key]
     if "gust" in wind_factors:
         combined_wind_factors["gust"] = wind_factors["gust"]
+    if wind_speed >= WIND_RISK_MS and is_northeast_gust(wind_direction, wind_gusts):
+        # This direction-specific gust adjustment is secondary to the severe gust (0.98 → 0.99).
+        combined_wind_factors["northeast_gust"] = NORTHEAST_GUST_MULTIPLIER
 
     for index, (key, factor) in enumerate(
         sorted(combined_wind_factors.items(), key=lambda item: item[1])
     ):
-        # Mean wind and gusts are related, so soften the secondary reduction.
+        # Wind risks are related, so soften each secondary reduction.
         if index:
             factor = 1.0 - (1.0 - factor) * SECONDARY_WIND_PENALTY_WEIGHT
         prob *= factor

@@ -131,7 +131,20 @@ def test_mean_wind_and_gust_combine_without_counting_southerly_and_wind_twice(
     assert result["data_count"] == 5
 
 
-@pytest.mark.parametrize("direction", [90, 150, 210])
+@pytest.mark.parametrize("speed", [3.99, 4, 6.49, 6.5, 8.99, 9, 9.99, 10, 15])
+def test_northeast_severe_gust_penalty_stays_below_southerly(speed):
+    def factor(direction):
+        rows = [{**row, "wind_direction": direction} for row in history(speed, 20)]
+        return predict_flight_probability(direction, speed, 20, 20, 15, history=rows)["weather_factor"]
+
+    if speed < 4:
+        assert factor(45) == factor(90) == factor(210) == 0.80
+    else:
+        assert factor(210) < factor(45) < factor(90)
+        assert factor(45) == pytest.approx(factor(90) * 0.99)
+
+
+@pytest.mark.parametrize("direction", [45, 90, 150, 210])
 def test_wind_boundaries_never_raise_score_and_keep_effective_factor_product(direction):
     results = []
     for speed in (3.99, 4.0, 6.49, 6.5, 8.99, 9.0, 9.99, 10.0):
