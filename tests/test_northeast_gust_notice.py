@@ -1,9 +1,12 @@
+import json
 from datetime import datetime
 
 import pytest
 from flask import render_template
 
-from flight_forecast.app_config import JST
+from flight_forecast.app_config import FORECAST_CONFIG_VERSION, JST
+from flight_forecast.forecast_archive import build_archive_days
+from flight_forecast.forecast_engine import predict_flight_probability
 from flight_forecast.prediction_provenance import build_prediction_snapshot_rows
 from flight_forecast.presentation import (
     build_forecast_board,
@@ -23,14 +26,22 @@ NOTICE = "北東寄りの風に注意"
     (29.99, 21, False), (60.01, 21, False), (45, 19.99, False),
     (None, 25, False), (45, None, False), (45, float("inf"), False),
 ])
-def test_notice_uses_unrounded_main_forecast(direction, gust, expected):
-    flight = decorate_flight_for_display({
-        **WEATHER, "wind_direction": direction, "wind_gusts": gust, "probability": 80,
-    })
+def test_notice_and_factor_use_unrounded_forecast(direction, gust, expected):
+    weather = {**WEATHER, "wind_direction": direction, "wind_gusts": gust}
+    flight = decorate_flight_for_display({**weather, "probability": 80})
+    result = predict_flight_probability(**weather, history=[{**WEATHER, "status": "運航"}] * 5)
+    assert result["weather_factors"].get("northeast_gust") == (0.99 if expected else None)
     assert (flight.get("northeast_gust_notice") == NOTICE) is expected
 
 
-def test_notice_is_display_only_and_keeps_scores_factors_and_other_warnings():
+def test_light_mean_wind_keeps_notice_without_extra_penalty():
+    weather = {**WEATHER, "wind_speed": 3.99}
+    result = predict_flight_probability(**weather, history=[{**weather, "status": "運航"}] * 5)
+    assert result["weather_factors"] == {"gust": 0.8}
+    assert decorate_flight_for_display({**weather, **result})["northeast_gust_notice"] == NOTICE
+
+
+def test_northeast_factor_is_applied_once_and_notice_stays_in_details():
     now = datetime(2026, 12, 15, 6, tzinfo=JST)
     history = [
         {**WEATHER, "date": f"2026-12-0{i}", "flight_number": "ANA1891",
@@ -39,11 +50,19 @@ def test_notice_is_display_only_and_keeps_scores_factors_and_other_warnings():
     ]
     days = build_daily_forecasts(
         {"2026-12-15T08:00": WEATHER, "2026-12-18T08:00": WEATHER},
+        ensembles_by_time={"2026-12-15T08:00": [
+            {**WEATHER, "_model": model, "_member_id": f"{model}:{i}", "wind_direction": direction}
+            for model, direction in (("gfs_seamless", 46), ("ecmwf_ifs025", 61))
+            for i in range(10)
+        ]},
+        typhoon_impacts_by_date={"2026-12-15": "low"},
         current_time=now, history=history,
     )
     first = days[0]["flights"][0]
-    assert first["probability"] == first["jma_probability"] == 62.4
-    assert first["weather_factors"] == {"gust": 0.8, "wind": 0.975}
+    assert first["probability"] == first["jma_probability"] == first["gfs_probability"] == 61.8
+    assert first["ecmwf_probability"] == 62.4
+    assert first["weather_factor"] == 0.7722
+    assert first["weather_factors"] == {"gust": 0.8, "wind": 0.975, "northeast_gust": 0.99}
     assert "突風注意大" in first["warning_msg"] and "強風注意中" in first["warning_msg"]
     with app.app_context():
         home = render_template("index.html", board=build_forecast_board(days, now.date()))
@@ -56,9 +75,16 @@ def test_notice_is_display_only_and_keeps_scores_factors_and_other_warnings():
         dialog = page.split('id="detail-2026-12-15-ANA1891"', 1)[1].split("</dialog>", 1)[0]
         assert f'{first["warning_msg"]}<small>（{NOTICE}）</small>' in dialog
         assert 'class="official-link"' not in dialog and "過去に欠航した便があります" not in dialog
-        assert "強風注意中" in dialog and "62.4" in dialog
+        assert "強風注意中" in dialog and "61.8" in dialog
 
     snapshots = build_prediction_snapshot_rows(days, {}, generated_at=now.isoformat(), run_id="test")
+    primary = snapshots[0]
+    assert primary["config_version"] == FORECAST_CONFIG_VERSION
+    breakdown = json.loads(primary["factor_breakdown_json"])
+    assert breakdown["weather_factors"] == first["weather_factors"]
+    assert breakdown["ablation"]["weather_only"] == 61.8
+    archive = build_archive_days([primary])
+    assert "北東風 ×0.99" in archive[0]["flights"][0]["review_evidence"]["factors"]
     for day in days:
         for flight in day["flights"]:
             flight.pop("northeast_gust_notice", None)
@@ -71,6 +97,7 @@ def test_insufficient_history_keeps_notice_but_cancellation_expiry_and_missing_w
     first, second, third = build_daily_forecasts(weather, current_time=now, history=[])[0]["flights"]
     assert first["calculation_status"] == "insufficient_history"
     assert first["probability"] is None and first["northeast_gust_notice"] == NOTICE
+    assert not first["weather_factors"]
     assert second["service_announcement"]["status"] == "cancelled"
     assert not second.get("northeast_gust_notice")
     assert third["calculation_status"] == "weather_missing" and not third.get("northeast_gust_notice")

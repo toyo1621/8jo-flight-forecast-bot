@@ -3,8 +3,8 @@ from datetime import timedelta
 
 from flight_forecast.app_config import (
     LOW_PROBABILITY_THRESHOLD,
-    SEVERE_GUST_RISK_MS,
     flights_on,
+    is_northeast_gust,
     probability_symbol,
     winter_schedule,
 )
@@ -18,7 +18,8 @@ MODEL_PROBABILITY_DISPLAY = (
 
 WEATHER_FACTOR_LABELS = {
     "visibility": "視程", "southerly": "南風", "wind": "強風",
-    "gust": "突風", "low_cloud": "低層雲", "precipitation": "降水",
+    "gust": "突風", "northeast_gust": "北東風",
+    "low_cloud": "低層雲", "precipitation": "降水",
 }
 
 
@@ -85,8 +86,7 @@ def decorate_flight_for_display(flight):
         calculation_status in {"available", "insufficient_history"}
         and (flight.get("service_announcement") or {}).get("status") != "cancelled"
         and valid_wind(flight)
-        and 30 <= flight["wind_direction"] <= 60
-        and flight["wind_gusts"] >= SEVERE_GUST_RISK_MS
+        and is_northeast_gust(flight["wind_direction"], flight["wind_gusts"])
     ):
         decorated["northeast_gust_notice"] = "北東寄りの風に注意"
     decorated["model_probabilities"] = []

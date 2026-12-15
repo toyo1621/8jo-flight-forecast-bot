@@ -10,7 +10,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-14-weak-rain-090"
+FORECAST_CONFIG_VERSION = "2026-12-15-northeast-gust-099"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -79,6 +79,7 @@ MODERATE_WIND_RISK_MS = 6.5
 MODERATE_WIND_PROBABILITY_MULTIPLIER = 0.95
 STRONG_WIND_RISK_MS = 10.0
 STRONG_WIND_PROBABILITY_MULTIPLIER = 0.9
+NORTHEAST_GUST_MULTIPLIER = 0.98
 SOUTHERLY_WIND_MIN_DEGREES = 120.0
 SOUTHERLY_WIND_MAX_DEGREES = 240.0
 SOUTHERLY_CAUTION_WIND_MS = 4.0
@@ -108,6 +109,10 @@ PROBABILITY_SYMBOL_THRESHOLDS = (
     (75.0, "〇"),
     (35.0, "△"),
 )
+
+
+def is_northeast_gust(wind_direction, wind_gusts):
+    return 30 <= wind_direction <= 60 and wind_gusts >= SEVERE_GUST_RISK_MS
 
 
 def probability_symbol(value):
