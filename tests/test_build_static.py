@@ -128,6 +128,11 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     assert "<title>八丈島の飛行機運航目安｜羽田便の天気・過去実績</title>" in html
     assert '<h1>八丈島便 運航の目安</h1>' in html
     assert html.index('data-forecast-board') < html.index('class="forecast-index"')
+    board_footer = html.split('class="forecast-board__footer"', 1)[1].split("</div>", 1)[0]
+    assert board_footer.index("ANA公式でご確認ください。") < board_footer.index('class="forecast-board__credit"')
+    assert board_footer.index("気象データ：気象庁・GFS・ECMWFほか") < board_footer.index("東京都の運航状況")
+    assert 'href="https://open-meteo.com/"' in board_footer
+    assert 'href="https://creativecommons.org/licenses/by/4.0/"' in html
     assert html.index('class="about"') < html.index('class="analysis-links"') < html.index('<footer>')
     assert (
         '<meta name="google-site-verification" '
