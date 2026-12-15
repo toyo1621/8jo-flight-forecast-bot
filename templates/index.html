@@ -32,7 +32,7 @@
   <meta name="twitter:description" content="{{ page_description }}">
   <title>{{ page_title }}</title>
   <script type="application/ld+json">{{ structured_data|default({})|tojson }}</script>
-  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261208-model-flags">
+  <link rel="stylesheet" href="{{ asset_prefix }}static/styles.css?v=20261215-wind-note">
   <script src="{{ asset_prefix }}static/app.js?v=20261201-weekly-3" defer></script>
   <!-- Cloudflare Web Analytics: privacy-first pageview measurement without cookies. -->
   <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "afc2a7c7ee1a4ab2a9738a04695321b9"}'></script>
@@ -211,9 +211,6 @@
                     </p>
                   {% endfor %}
                 </div>
-                {% if flight.northeast_gust_notice %}
-                  <p class="warning"><strong>{{ flight.northeast_gust_notice }}</strong></p>
-                {% endif %}
                 {% if flight.warning_msg != "なし" %}
                   <p class="warning">{{ flight.warning_msg }}</p>
                 {% endif %}
@@ -235,16 +232,12 @@
                   {% if flight.service_announcement and flight.service_announcement.status == "cancelled" %}
                     <p class="warning">公式発表：欠航。以下の参考スコアは運航決定を示すものではありません。</p>
                   {% endif %}
-                  {% if flight.northeast_gust_notice %}
-                    <p class="warning"><strong>{{ flight.northeast_gust_notice }}</strong><br>
-                      風向30〜60°で最大瞬間風速が20m/s以上のとき、過去に欠航した便があります。
-                      <br><a class="official-link" href="https://www.ana.co.jp/fs/dom/jp/" target="_blank" rel="noopener noreferrer">ANA公式で最新の運航状況を確認</a>
-                    </p>
-                  {% endif %}
+                  {% set detail_warning = flight.warning_msg %}
                   {% if flight.calculation_status not in ["available", "expired"] %}
-                    <p class="warning">{{ flight.calculation_unavailable_reason or flight.warning_msg or "算出できない理由の記録はありません。" }}</p>
-                  {% elif flight.calculation_status == "available" and flight.warning_msg and flight.warning_msg not in ["なし", "特になし"] %}
-                    <p class="warning">{{ flight.warning_msg }}</p>
+                    {% set detail_warning = flight.calculation_unavailable_reason or flight.warning_msg or "算出できない理由の記録はありません。" %}
+                  {% endif %}
+                  {% if flight.calculation_status != "expired" and detail_warning and detail_warning not in ["なし", "特になし"] %}
+                    <p class="warning">{{ detail_warning }}{% if flight.northeast_gust_notice %}<small>（{{ flight.northeast_gust_notice }}）</small>{% endif %}</p>
                   {% endif %}
                   <dl class="weather-grid">
                     <div><dt>風向</dt><dd>{% if flight.wind_direction is defined and flight.wind_direction is not none %}{{ flight.wind_direction_label }} {{ flight.wind_direction|round|int }}°{% else %}欠測{% endif %}</dd></div>
