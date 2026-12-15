@@ -47,7 +47,6 @@
                     {{ '×' if cancelled else flight.probability_symbol }} {{ flight.probability }} / 100
                   {%- else -%}算出不可{%- endif -%}
                 </span>
-                {%- if flight.northeast_gust_notice %}｜<strong>{{ flight.northeast_gust_notice }}</strong>{% endif %}
                 {%- if flight.warning_msg and flight.warning_msg not in ["なし", "特になし"] %}｜{{ flight.warning_msg }}{% endif %}
               </span>
             </a></li>

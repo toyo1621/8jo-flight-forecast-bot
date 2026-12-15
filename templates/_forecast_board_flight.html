@@ -31,21 +31,13 @@
   {% set warning = flight.warning_msg|default('', true) %}
   {% set has_warning = warning and warning not in ['なし', '特になし'] %}
   <div class="forecast-tile__footer">
-    {% if flight.northeast_gust_notice or (available and has_warning and not cancelled) %}
-      <p class="forecast-tile__warning">
-        {% if flight.northeast_gust_notice %}
-          <strong>{{ flight.northeast_gust_notice }}</strong>
-        {% endif %}
-        {% if available and has_warning %}
+    {% if available and not cancelled %}
+      <p{% if has_warning %} class="forecast-tile__warning"{% endif %}>
+        {% if has_warning %}
           {% set items = warning.split('、') %}
-          {% set first = items[0].split('(')[0].split('（')[0]|trim %}
-          {% if not flight.northeast_gust_notice or not first.startswith("突風注意") %}
-            {% if flight.northeast_gust_notice %}<br>{% endif %}{{ first }}{% if items|length > 1 %} ほか{% endif %}
-          {% endif %}
-        {% endif %}
+          {{ items[0].split('(')[0].split('（')[0]|trim }}{% if items|length > 1 %} ほか{% endif %}
+        {% else %}気象リスクの注意なし{% endif %}
       </p>
-    {% elif available and not cancelled %}
-      <p>気象リスクの注意なし</p>
     {% elif not available and not expired %}
       <p>気象・過去実績を確認</p>
     {% endif %}

@@ -15,7 +15,7 @@ WEATHER = {
     "wind_direction": 46, "wind_speed": 9.27, "wind_gusts": 21.8,
     "cloud_cover_low": 77, "visibility": 8.9, "precipitation": 0.3,
 }
-NOTICE = "北東寄りの強い突風に注意"
+NOTICE = "北東寄りの風に注意"
 
 
 @pytest.mark.parametrize("direction,gust,expected", [
@@ -48,12 +48,14 @@ def test_notice_is_display_only_and_keeps_scores_factors_and_other_warnings():
     with app.app_context():
         home = render_template("index.html", board=build_forecast_board(days, now.date()))
         daily = render_template("index.html", days=days[:1], page_variant="date")
-    assert NOTICE in home.split("</article>", 1)[0]
-    assert NOTICE in home.split('id="proof-2026-12-18-ANA1891"', 1)[1].split("</section>", 1)[0]
+    tile = home.split("</article>", 1)[0]
+    assert "突風注意大" in tile and NOTICE not in tile
+    assert NOTICE not in home.split('id="proof-2026-12-18-ANA1891"', 1)[1].split("</section>", 1)[0]
+    assert NOTICE not in daily.split("</article>", 1)[0]
     for page in (home, daily):
         dialog = page.split('id="detail-2026-12-15-ANA1891"', 1)[1].split("</dialog>", 1)[0]
-        assert NOTICE in dialog and "過去に欠航した便があります" in dialog
-        assert "ANA公式で最新の運航状況を確認" in dialog
+        assert f'{first["warning_msg"]}<small>（{NOTICE}）</small>' in dialog
+        assert 'class="official-link"' not in dialog and "過去に欠航した便があります" not in dialog
         assert "強風注意中" in dialog and "62.4" in dialog
 
     snapshots = build_prediction_snapshot_rows(days, {}, generated_at=now.isoformat(), run_id="test")
@@ -76,11 +78,11 @@ def test_insufficient_history_keeps_notice_but_cancellation_expiry_and_missing_w
     assert expired["calculation_status"] == "expired" and not expired.get("northeast_gust_notice")
 
 
-def test_tile_keeps_existing_visibility_warning_alongside_gust_notice():
+def test_tile_keeps_existing_visibility_warning_without_gust_note():
     flight = decorate_flight_for_display({
         **WEATHER, "probability": 58.1, "raw_number": "ANA1891",
         "warning_msg": "視程不良リスク小（4.6km）、突風注意大 (予報突風: 21.8 m/s)",
     })
     with app.app_context():
         tile = render_template("_forecast_board_flight.html", flight=flight, day={"date": "2026-12-15"})
-    assert NOTICE in tile and "視程不良リスク小" in tile
+    assert NOTICE not in tile and "視程不良リスク小" in tile

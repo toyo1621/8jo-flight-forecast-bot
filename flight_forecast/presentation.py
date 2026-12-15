@@ -88,7 +88,7 @@ def decorate_flight_for_display(flight):
         and 30 <= flight["wind_direction"] <= 60
         and flight["wind_gusts"] >= SEVERE_GUST_RISK_MS
     ):
-        decorated["northeast_gust_notice"] = "北東寄りの強い突風に注意"
+        decorated["northeast_gust_notice"] = "北東寄りの風に注意"
     decorated["model_probabilities"] = []
     for field, risk_field, label, flag_path, flag_alt in MODEL_PROBABILITY_DISPLAY:
         value = flight.get(field)
