@@ -15,7 +15,7 @@ from flight_forecast.app_config import (
     MODERATE_VISIBILITY_RISK_KM,
     MODERATE_WIND_PROBABILITY_MULTIPLIER,
     MODERATE_WIND_RISK_MS,
-    NORTHEAST_GUST_MULTIPLIER,
+    NORTHEAST_GUST_MULTIPLIERS,
     PRECIPITATION_PROBABILITY_MULTIPLIER,
     PRECIPITATION_RISK_MM,
     SECONDARY_WIND_PENALTY_WEIGHT,
@@ -27,9 +27,6 @@ from flight_forecast.app_config import (
     SEVERE_PRECIPITATION_RISK_MM,
     SEVERE_VISIBILITY_PROBABILITY_MULTIPLIER,
     SEVERE_VISIBILITY_RISK_KM,
-    SOUTHERLY_CAUTION_WIND_MS,
-    SOUTHERLY_HIGH_WIND_MS,
-    SOUTHERLY_MEDIUM_WIND_MS,
     SOUTHERLY_MULTIPLIERS,
     SOUTHERLY_UPGRADE_MAX_DEGREES,
     SOUTHERLY_WIND_MAX_DEGREES,
@@ -40,6 +37,7 @@ from flight_forecast.app_config import (
     VISIBILITY_RISK_KM,
     WIND_PROBABILITY_MULTIPLIER,
     WIND_RISK_MS,
+    directional_wind_level,
     is_northeast_gust,
 )
 from flight_forecast.bigquery_storage import fetch_detailed_history
@@ -195,18 +193,16 @@ def predict_flight_probability(
     alert_required = False
     wind_factors = {}
 
-    if (
-        SOUTHERLY_WIND_MIN_DEGREES <= wind_direction <= SOUTHERLY_WIND_MAX_DEGREES
-        and wind_speed >= SOUTHERLY_CAUTION_WIND_MS
-    ):
-        level = 2 if wind_speed >= SOUTHERLY_HIGH_WIND_MS else (
-            1 if wind_speed >= SOUTHERLY_MEDIUM_WIND_MS else 0
-        )
-        if wind_direction <= SOUTHERLY_UPGRADE_MAX_DEGREES:
-            level += 1
-        wind_factors["southerly"] = SOUTHERLY_MULTIPLIERS[level]
-        warnings.append(f"南風リスク{('小', '中', '大', '特大')[level]}")
-        alert_required = True
+    level = directional_wind_level(wind_speed)
+    if level is not None:
+        if SOUTHERLY_WIND_MIN_DEGREES <= wind_direction <= SOUTHERLY_WIND_MAX_DEGREES:
+            if wind_direction <= SOUTHERLY_UPGRADE_MAX_DEGREES:
+                level += 1
+            wind_factors["southerly"] = SOUTHERLY_MULTIPLIERS[level]
+            warnings.append(f"南風リスク{('小', '中', '大', '特大')[level]}")
+            alert_required = True
+        elif is_northeast_gust(wind_direction, wind_gusts):
+            wind_factors["northeast_gust"] = NORTHEAST_GUST_MULTIPLIERS[level]
     
     # 2. 霧・低層雲量による減算補正
     if visibility is not None and visibility < VISIBILITY_RISK_KM:
@@ -281,7 +277,7 @@ def predict_flight_probability(
     if is_windy:
         alert_required = True
 
-    # Southerly and general wind both use mean wind; do not count them twice.
+    # Directional and general wind use the same mean speed. Apply only the stronger penalty.
     mean_wind_factors = {key: value for key, value in wind_factors.items() if key != "gust"}
     combined_wind_factors = {}
     if mean_wind_factors:
@@ -289,16 +285,13 @@ def predict_flight_probability(
         combined_wind_factors[key] = mean_wind_factors[key]
     if "gust" in wind_factors:
         combined_wind_factors["gust"] = wind_factors["gust"]
-    if wind_speed >= WIND_RISK_MS and is_northeast_gust(wind_direction, wind_gusts):
-        # This direction-specific gust adjustment is secondary to the severe gust (0.98 → 0.99).
-        combined_wind_factors["northeast_gust"] = NORTHEAST_GUST_MULTIPLIER
 
     for index, (key, factor) in enumerate(
         sorted(combined_wind_factors.items(), key=lambda item: item[1])
     ):
         # Wind risks are related, so soften each secondary reduction.
         if index:
-            factor = 1.0 - (1.0 - factor) * SECONDARY_WIND_PENALTY_WEIGHT
+            factor = round(1.0 - (1.0 - factor) * SECONDARY_WIND_PENALTY_WEIGHT, 6)
         prob *= factor
         weather_factor *= factor
         weather_factors[key] = factor

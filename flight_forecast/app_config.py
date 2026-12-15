@@ -10,7 +10,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-15-northeast-gust-099"
+FORECAST_CONFIG_VERSION = "2026-12-15-northeast-gust-tiers"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -79,13 +79,14 @@ MODERATE_WIND_RISK_MS = 6.5
 MODERATE_WIND_PROBABILITY_MULTIPLIER = 0.95
 STRONG_WIND_RISK_MS = 10.0
 STRONG_WIND_PROBABILITY_MULTIPLIER = 0.9
-NORTHEAST_GUST_MULTIPLIER = 0.98
+DIRECTIONAL_WIND_CAUTION_MS = 4.0
+DIRECTIONAL_WIND_MEDIUM_MS = 6.5
+DIRECTIONAL_WIND_HIGH_MS = 9.0
+# Before the secondary wind penalty is halved alongside severe gusts.
+NORTHEAST_GUST_MULTIPLIERS = (0.96, 0.92, 0.86)
 SOUTHERLY_WIND_MIN_DEGREES = 120.0
 SOUTHERLY_WIND_MAX_DEGREES = 240.0
-SOUTHERLY_CAUTION_WIND_MS = 4.0
 SOUTHERLY_UPGRADE_MAX_DEGREES = 190.0
-SOUTHERLY_MEDIUM_WIND_MS = 6.5
-SOUTHERLY_HIGH_WIND_MS = 9.0
 SOUTHERLY_MULTIPLIERS = (0.95, 0.9, 0.85, 0.8)
 SECONDARY_WIND_PENALTY_WEIGHT = 0.5
 
@@ -109,6 +110,16 @@ PROBABILITY_SYMBOL_THRESHOLDS = (
     (75.0, "〇"),
     (35.0, "△"),
 )
+
+
+def directional_wind_level(wind_speed):
+    if wind_speed < DIRECTIONAL_WIND_CAUTION_MS:
+        return None
+    if wind_speed < DIRECTIONAL_WIND_MEDIUM_MS:
+        return 0
+    if wind_speed < DIRECTIONAL_WIND_HIGH_MS:
+        return 1
+    return 2
 
 
 def is_northeast_gust(wind_direction, wind_gusts):
