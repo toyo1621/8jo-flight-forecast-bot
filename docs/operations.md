@@ -20,45 +20,54 @@ CI、Pages公開、日次収集、週次評価は`requirements.lock`をconstrain
 - `/visibility/`: 視程・低層雲量・降水量の対象件数と除外件数を別々に確認し、欠測増加時はBigQueryの保存元・補完処理を調べること。欠測を0mm/hや良好な視程へ置き換えないこと
 - フッターの`過去7日間のアクセス数`: Cloudflare Web Analyticsのページビュー集計が更新されていること
 
-### 公開更新の独立監視
+### Cloudflareによる定期更新とGitHubの予備起動
 
-`ops/publication-watchdog/`のCloudflare Workerは、GitHub Actionsのscheduleが遅延・停止しても
-公開サイトの`build-manifest.json`を独立して確認するための予備経路です。GitHubの定期更新は
-維持します。CronはUTCで設定し、JST 06:45〜22:45は2時間ごと、00:45・03:45は3時間間隔
-で確認します（11回/日）。日中は最終生成から2時間30分超、夜間は4時間30分超を更新停止と
-判定します。生成時刻は公開されたmanifestの値を使用し、GitHubのrun成功だけでは更新済みと
-判定しません。
+Cloudflare Worker（`ops/publication-watchdog/`）が5分ごとに公開中の
+`api/v1/forecast.json` を確認します。日本時間06:00〜21:59は毎時00分と30分、
+夜間は毎時00分を新しい更新枠の開始とします。通常40回と投稿前4回で1日44枠です。
+日付をまたいだ場合や遅延時も、現在の最新枠だけを処理します。
 
-投稿向けの07:30・18:30 JSTには、対応するPages定期実行を07:07・18:07に前倒しします。
-Workerは07:12・07:22と18:12・18:22にも確認します（定常監視と合わせて15回/日）。
-投稿時刻より前のこの確認では、07:00・18:00以降に生成された版がまだ公開されていない場合、
-通常より早く復旧を試みます。実行中とクールダウン時の重複防止は維持し、投稿時刻以降は通常の
-鮮度判定に戻ります。公開生成時刻と主予報の取得時刻は異なるため、投稿前はトップの予報データ
-取得時刻も確認してください。GitHub側の待ち時間や外部データ障害による遅延は残ります。
+| 羽田出発（冬ダイヤ） | 投稿目標 | 予報更新開始 | 未反映時の再試行目安 |
+| --- | --- | --- | --- |
+| ANA1891 07:25 | 06:25 | 06:10 | 06:20 |
+| ANA1893 12:30 | 11:30 | 11:15 | 11:25 |
+| ANA1895 15:55 | 14:55 | 14:40 | 14:50 |
+| 夜の予報 | 22:00 | 21:45 | 21:55 |
 
-更新停止時はPages workflowの直近runを確認します。実行中、または3時間30分以内に
-`workflow_dispatch`で再実行済みなら重複起動しません。それ以外では`main`の
-`.github/workflows/pages.yml`を`full_quality_checks=false`で起動します。この経路も
-同一SHAのCI成功確認、Data Quality検査、静的検証、公開確認を通ります。manifest取得失敗・
-JSON不正・時刻不正・GitHub API失敗はWorkerのエラーとして残し、予報が新しいと推測したり
-無制限に再実行したりしません。既存の独立した通知監視でも異常を確認してください。
+Xへの投稿処理は含みません。出発時刻は2027年3月27日までの冬ダイヤに基づきます。
+次のダイヤに合わせてWorkerの `DEPARTURES`、予備cronとテストを見直してください。
 
-初回導入・更新手順:
+- 主予報の `updated_at` が枠の開始以降で有効期限内なら起動しません。キャッシュで
+  再生成した場合は `generated_at` だけで更新済みと判断しません。
+- 公開JSONが取得できない場合も、GitHub側の実行状況が確認できれば復旧を試みます。
+  mainのPages処理が実行中・待機中の場合は待ちます。現在の枠内の手動・外部起動も数え、
+  5分ごとの確認で原則10分間隔、1枠2回まで新規に `workflow_dispatch` します。
+  既存runを再実行するとPagesの成果物名が重複する場合があります。
+- `pages.yml` は `full_quality_checks=false` でも同じSHAのCI、データ品質、静的検証・
+  公開確認を通します。予備のGitHub定期実行は通常枠の7分後と投稿枠の5分後を予定し、
+  同じ鮮度判定で既に更新済みならビルドを省略します。pushと実績収集後の起動は独立です。
+  GitHubや予報取得先の障害時には定刻の公開は保証できません。
 
-1. GitHubで対象リポジトリ**だけ**に`Actions: Read and write`を付けた有効期限付き
-   fine-grained tokenを発行します。広い`repo`権限のPATや既存の`gh`認証トークンを流用
-   しません。トークンを画面やログへ貼らず、Cloudflare Worker Secret
-   `GITHUB_ACTIONS_TOKEN`へ登録します。期限前にローテーションします。
-2. `cd ops/publication-watchdog && npm ci && npm test && npm run validate`で確認します。
-3. 同ディレクトリで`npx wrangler secret put GITHUB_ACTIONS_TOKEN`を実行し、続けて
-   `npx wrangler deploy`します。GitHubのtokenはリポジトリや`wrangler.jsonc`に書きません。
-4. CloudflareのCron Triggersに3本のUTC設定があることを確認し、Worker Logsで
-   `fresh`、`running`、`cooldown`、`dispatched`を確認します。異常系の手動検証は
-   本番Pages workflowを不用意に起動しない隔離環境で行います。
+#### 反映と確認
 
-停止する場合は、`wrangler.jsonc`の`triggers.crons`を空配列に変更してデプロイします。
-Workerを削除する前にCronが停止したことを確認します。GitHub本来のscheduleには影響しません。
-Cloudflare側のCron実行失敗や認証期限切れも、Worker Logs/Alertsで別途監視してください。
+1. GitHub側のmainとCI成功を確認します。既存のWorker Secret
+   `GITHUB_ACTIONS_TOKEN` を維持してください。新設・期限切れ時のみ対象リポジトリ限定、
+   `Actions: Read and write` の有効期限付きfine-grained tokenをWorker Secretに登録します。
+   登録には `npx wrangler secret put GITHUB_ACTIONS_TOKEN` を使えます。トークンは表示・記録しません。
+2. `cd ops/publication-watchdog && npm ci && npm test && npm run validate` を実行します。
+   対象アカウントのWorkers Scripts編集権限で既存のWorkerとSecret名を確認し、
+   `npx wrangler deploy` を実行します。反映用の認証とGitHub起動用の認証は別です。
+3. Cron Triggersが `*/5 * * * *` 1本になったことを確認します。反映に最大15分程度
+   かかる場合があります。Worker Logsで `fresh`・`dispatched`・`running`・`cooldown` を確認し、
+   公開JSONの取得時刻とトップの時刻を照合します。`exhausted` や `feedError`、
+   GitHubの401/403/429、予備起動の警告が続く場合は、権限・利用量・Pagesの実行履歴を確認します。
+4. Workers Freeではアカウント全体のCron本数・日次使用量・CPU制限に注意します。
+   このWorkerは1日288回の確認で、通常1回、起動時最大3回の外部リクエストを行います。
+   [Cloudflareの公式上限](https://developers.cloudflare.com/workers/platform/limits/)と
+   WorkersのCPU時間、エラー、実行履歴を確認します。Worker自体が停止すると自分で検出できません。
+
+停止する場合はWorkerの `triggers.crons` を空配列にして再デプロイします。
+GitHubの予備実行は引き続き有効です。
 
 Data Quality Reportの`error`はPagesと日次収集を失敗させます。エラーを無視して公開を更新しません。
 
@@ -79,7 +88,7 @@ Data Quality Reportの`error`はPagesと日次収集を失敗させます。エ�
 ## アクセス数の集計
 
 - Cloudflare Web Analyticsのページビューを、JSTの暦日単位で直近7日分取得して静的HTMLへ埋め込みます。ユニークユーザー数ではありません。
-- 集計処理は`Deploy forecast site to Pages`のビルド中に実行し、JST 06時台〜21時台の毎時更新（毎時17分、07時・18時は07分）と、夜間00:17・03:17の更新で表示へ反映します。
+- 集計処理は`Deploy forecast site to Pages`のビルド中に実行し、JST 06時台〜21時台の30分ごとの更新と夜間の毎時更新で表示へ反映します。
 - Pages成果物、ビルドmanifest、品質・監視レポートは30日保持します。静的ビルドの診断用複製は、ビルド失敗時だけ保存します。
 - 計測開始前の日は`未計測`と表示します。Cloudflare側の集計反映に時間差があるため、当日値は途中経過です。
 - API取得に失敗してもPagesの予報ビルド・公開は継続します。前回成功した7日分がキャッシュにあれば`stale`として最終取得時刻を表示し、なければ`unavailable`として取得不能を表示します。アクセス数を推測値や0件に置き換えません。

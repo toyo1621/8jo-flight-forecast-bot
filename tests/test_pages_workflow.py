@@ -32,12 +32,17 @@ def test_access_stats_failure_cannot_block_forecast_pages_build():
     assert "python -m ruff check ." in workflow
 
 
-def test_pages_schedule_preserves_hourly_and_night_refreshes_with_earlier_posting_slots():
+def test_pages_backup_checks_the_shared_cloudflare_slots_before_building():
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    assert 'cron: "17 0-8,10-12,21,23 * * *"' in workflow
-    assert 'cron: "7 9,22 * * *"' in workflow
-    assert 'cron: "17 15,18 * * *"' in workflow
+    assert 'cron: "7 * * * *"' in workflow
+    assert 'cron: "37 0-12,21-23 * * *"' in workflow
+    for cron in ("15 21", "20 2", "45 5", "50 12"):
+        assert f'cron: "{cron} * * *"' in workflow
+    assert "if: github.event_name == 'schedule'" in workflow
+    assert 'await publicationDue()' in workflow
+    assert "github.event_name != 'schedule' || needs.fallback.outputs.fresh != 'true'" in workflow
+    assert "!cancelled() && needs.build.result == 'success'" in workflow
 
 
 def test_scheduled_pages_refresh_keeps_full_quality_checks_out_of_the_hot_path():

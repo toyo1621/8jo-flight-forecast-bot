@@ -1600,7 +1600,7 @@ def test_index_renders_forecast():
     assert "比較欄にはGFS・ECMWF・JMAを併記" in body
     assert "主予報は気象庁（JMA）モデルをOpen-Meteo経由で使用" in body
     assert "予報取得 " in body
-    assert "日中は1時間ごと・夜間は3時間ごとに更新予定" in body
+    assert "日中は30分ごと・夜間は1時間ごとに更新予定" in body
     assert "青：60以上" in body
     assert "オレンジ：60未満" in body
     assert "主予報: 気象庁(JMA) GSM・MSMモデル (Open-Meteo経由)" in body

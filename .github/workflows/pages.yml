@@ -4,12 +4,15 @@ on:
   push:
     branches: [main]
   schedule:
-    # JST 06:00-21:59: one refresh per hour during the day.
-    - cron: "17 0-8,10-12,21,23 * * *"
-    # JST 07:07 and 18:07: leave time to publish before the 07:30/18:30 posts.
-    - cron: "7 9,22 * * *"
-    # JST 00:17 and 03:17: every three hours overnight.
-    - cron: "17 15,18 * * *"
+    # Backup only. Check after the Cloudflare start, using UTC cron.
+    # JST 06:07–21:37 every half hour, 22:07–05:07 hourly.
+    - cron: "7 * * * *"
+    - cron: "37 0-12,21-23 * * *"
+    # Five minutes after each pre-post slot (06:10, 11:15, 14:40, 21:45 JST).
+    - cron: "15 21 * * *"
+    - cron: "20 2 * * *"
+    - cron: "45 5 * * *"
+    - cron: "50 12 * * *"
   workflow_dispatch:
     inputs:
       full_quality_checks:
@@ -29,7 +32,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  fallback:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      fresh: ${{ steps.check.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - name: Check the published forecast before a backup build
+        id: check
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from "node:fs";
+          import { publicationDue } from "./ops/publication-watchdog/src/index.mjs";
+          const result = await publicationDue();
+          console.log(JSON.stringify(result));
+          if (result.due) console.log("::warning::Forecast refresh needed. Check Cloudflare Cron and Worker logs if repeated.");
+          appendFileSync(process.env.GITHUB_OUTPUT, 'fresh=' + !result.due + '\n');
+          JS
+
   build:
+    needs: fallback
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.fallback.outputs.fresh != 'true') }}
     outputs:
       artifact_id: ${{ steps.build_manifest.outputs.artifact_id }}
     runs-on: ubuntu-latest
@@ -233,6 +262,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     timeout-minutes: 10
     steps:
       - name: Deploy to GitHub Pages
