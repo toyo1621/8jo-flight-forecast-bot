@@ -2,8 +2,13 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from flight_forecast.app_config import JST, flights_on
-from ops.forecast_screenshot.capture import auto_mode
+from flight_forecast.app_config import FORECAST_DAYS, JST, flights_on
+from ops.forecast_screenshot.capture import CARD_DAYS, TABLE_DAYS, auto_mode
+
+
+def test_capture_covers_the_full_published_forecast():
+    assert CARD_DAYS == 3
+    assert CARD_DAYS + TABLE_DAYS == FORECAST_DAYS
 
 
 @pytest.mark.parametrize("date", ["2026-09-01", "2026-12-15"])

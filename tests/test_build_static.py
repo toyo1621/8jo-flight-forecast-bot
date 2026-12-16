@@ -433,7 +433,10 @@ def test_build_site_writes_shareable_date_pages(tmp_path):
     ).read_text(encoding="utf-8")
     assert (tmp_path / "forecast/2026-09-01/index.html").exists()
     assert "forecast/2026-09-01/" in (tmp_path / "sitemap.xml").read_text()
-    assert "2026-09-01" not in (tmp_path / "index.html").read_text()
+    home = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert 'id="date-2026-09-01" data-week-day' in home
+    assert 'id="date-2026-09-03" data-week-day' in home
+    assert 'id="date-2026-09-04"' not in home
 
 
 def test_build_site_publishes_only_previous_two_months_of_history(tmp_path):

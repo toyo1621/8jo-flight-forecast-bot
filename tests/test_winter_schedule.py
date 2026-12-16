@@ -27,7 +27,7 @@ def test_schedule_uses_service_date_without_changing_forecast_hours(day, winter)
 def test_week_across_timetable_boundary_uses_each_dates_arrivals():
     board = build_forecast_board([{"date": "2027-03-24", "flights": []}], date(2027, 3, 24))
     assert board["mixed_week"]
-    assert [day["slots"][1]["spec"]["time"] for day in board["week"]] == ["13:25"] + ["13:10"] * 4
+    assert [day["slots"][1]["spec"]["time"] for day in board["week"]] == ["13:25"] + ["13:10"] * 7
 
 
 def test_winter_flight_expires_only_after_arrival_plus_thirty_minutes():

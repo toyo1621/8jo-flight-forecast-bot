@@ -10,13 +10,13 @@ from flight_forecast.web_app import app
 
 
 def test_horizons_follow_calendar_dates_across_new_year_not_positions_in_the_feed():
-    dates = ["2027-01-07", "2027-01-06", "2026-12-29", "2027-01-02", "2027-01-01"]
+    dates = ["2027-01-10", "2027-01-09", "2027-01-07", "2027-01-06", "2026-12-29", "2027-01-02", "2027-01-01"]
     board = build_forecast_board([{"date": d, "flights": []} for d in dates], date(2026, 12, 30))
     assert board["reference_date"] == "2026-12-30"
     assert [(d["date"], d["relative_label"]) for d in board["near"]] == [
         ("2026-12-30", "今日"), ("2026-12-31", "明日"), ("2027-01-01", "明後日"),
     ]
-    assert [d["date"] for d in board["week"]] == [f"2027-01-0{i}" for i in range(2, 7)]
+    assert [d["date"] for d in board["week"]] == [f"2027-01-0{i}" for i in range(2, 10)]
     assert board["week"][1]["missing_day"] and board["week"][1]["weekday"] == "日"
 
 
@@ -30,8 +30,24 @@ def test_static_forecast_board_uses_dates_until_the_browser_can_confirm_today():
     assert '<span class="forecast-board__relative" data-forecast-relative hidden>今日</span>' in html
     assert html.index('id="date-2026-12-01"') < html.index('id="date-2026-12-02"') < html.index('id="date-2026-12-03"')
     assert 'aria-label="予報日を選ぶ"' not in html
-    assert "<span data-forecast-relative hidden>3〜7日先の早見表</span>" in html
-    assert "<span data-forecast-absolute>12/4〜12/8の早見表</span>" in html
+    assert "<span data-forecast-relative hidden>3〜10日先の早見表</span>" in html
+    assert "<span data-forecast-absolute>12/4〜12/11の早見表</span>" in html
+
+
+def test_tenth_day_shows_scores_and_links_to_each_flight():
+    flights = [
+        decorate_flight_for_display({"raw_number": number, "probability": score})
+        for number, score in [("ANA1891", 84.5), ("ANA1893", 65.2), ("ANA1895", 50.3)]
+    ]
+    day = {"date": "2027-01-09", "date_label": "1/9", "weekday": "土", "flights": flights}
+    board = build_forecast_board([day], date(2026, 12, 30))
+    with app.app_context():
+        html = render_template("_forecast_week.html", board=board, has_date_pages=True)
+    assert html.count("data-week-day") == 8
+    summary, details = html.split('id="date-2027-01-09"', 1)[1].split("</summary>", 1)
+    for flight in flights:
+        assert str(flight["probability"]) in summary
+        assert f'forecast/2027-01-09/#flight-2027-01-09-{flight["raw_number"]}' in details
 
 
 def test_weekly_evidence_keeps_missing_slots_scores_and_airline_announcements_distinct():
