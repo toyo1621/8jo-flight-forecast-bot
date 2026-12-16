@@ -57,6 +57,7 @@ from flight_forecast.history_selection import valid_wind
 from flight_forecast.presentation import (
     build_forecast_board,
     decorate_flight_for_display,
+    flight_display_end,
 )
 from flight_forecast.service_announcements import service_announcement
 from flight_forecast.typhoon_impact import (
@@ -299,8 +300,7 @@ def wind_direction_label(degrees):
 
 
 def _flight_display_expired(date_string, arrival_time, current_time):
-    arrival = datetime.strptime(f"{date_string}T{arrival_time}", "%Y-%m-%dT%H:%M").replace(tzinfo=JST)
-    return current_time > arrival + timedelta(minutes=30)
+    return current_time > flight_display_end(date_string, arrival_time)
 
 
 def _append_warning(result, warning):

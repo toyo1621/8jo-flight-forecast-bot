@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>運航参考スコアの連携ガイド｜八丈島便 運航の目安</title>
+<meta name="description" content="羽田発・八丈島行き3便の運航参考スコアをウェブサイトに表示するためのJSONと組み込み例です。">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f7f8;color:#183140;font:16px/1.75 system-ui,"Noto Sans JP",sans-serif;overflow-wrap:anywhere}
+main,header>div,footer{max-width:820px;margin:auto;padding:0 22px}
+header{background:#0a2334;color:white;padding:24px 0 32px;border-bottom:4px solid #4cd9c0}
+nav,.line,.tabs,.entry{display:flex;align-items:center;gap:12px}
+nav,.line{justify-content:space-between;flex-wrap:wrap}
+nav{font-size:14px;font-weight:600}
+a{color:#006484;text-underline-offset:3px}
+header a{color:#a7f6e8}nav span{font:600 13px monospace;letter-spacing:1px}
+h1{font-size:clamp(24px,5vw,34px);line-height:1.35;margin:32px 0 10px;letter-spacing:.02em;text-wrap:balance}
+h2{font-size:21px;margin:0}
+h3{font-size:17px;margin:22px 0 4px}
+p{margin:6px 0 12px}header p{color:#d4e7ef;margin-bottom:0}
+section,footer{padding-block:26px;border-bottom:1px solid #cadbe1}
+small,.muted,footer{font-size:14px;color:#506875}
+button{border:1px solid #b9ced6;border-radius:7px;background:white;color:#145470;font:inherit;cursor:pointer;padding:7px 14px}
+button:hover{border-color:#006484}
+.tabs{margin-top:15px;gap:6px}
+.tabs button{flex:1;padding:7px 0}
+.tabs [aria-pressed=true],.copy{color:white;background:#075774;border-color:#075774}
+#rows{border:1px solid #d4e1e5;background:white;border-radius:10px;margin:10px 0;overflow:hidden}
+.entry{display:grid;grid-template-columns:1fr 1fr 1.45fr auto;padding:14px 16px}
+.entry+.entry{border-top:1px solid #d8e3e7}
+.entry b{font-size:18px;color:#045b75;font-variant-numeric:tabular-nums}
+.entry span{font-size:14px}
+.entry a,.line a{font-weight:600;font-size:14px}
+pre,.endpoint{padding:15px 18px;background:#e5eef2;border-radius:8px;margin:12px 0}
+.endpoint{display:flex;align-items:center;justify-content:space-between;gap:12px}
+pre,code{font:14px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{background:#102d3d;color:#e5f5fc}pre code{white-space:inherit}
+ul,ol{padding-left:1.3em;margin-block:8px}
+li+li{margin-top:6px}
+summary{font-weight:650;cursor:pointer;color:#075774;margin:14px 0 8px}
+footer{padding-bottom:48px;border:0}
+@media(max-width:600px){
+ main,header>div,footer{padding-inline:16px}
+ .entry{grid-template-columns:1fr auto;gap:3px 10px;padding:11px 14px}
+ .entry :nth-child(even){justify-self:end}
+ .endpoint{flex-direction:column;align-items:stretch}
+ .tabs{font-size:14px}
+ h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<header><div>
+<nav><a href="../../">八丈島便 運航の目安</a><span>HND → HAC　/　v1</span></nav>
+<h1>運航参考スコアの連携ガイド</h1>
+<p>羽田発・八丈島行きの3便を、今日から3日分まとめて取得できます。</p>
+</div></header>
+<main>
+<section>
+<div class="line"><h2>公開データの表示例</h2><a href="https://www.ana.co.jp/fs/dom/jp/">ANA公式の運航状況 ↗</a></div>
+<p id="stamp" class="muted" role="status">公開データを確認しています…</p>
+<div id="tabs" class="tabs" role="group" aria-label="搭乗日"></div>
+<div id="rows" hidden></div>
+<p class="muted">運航参考スコアは100点満点の独自指標です。実際の運航確率やANAの公式判断ではありません。八丈島発の折り返し便は対象外です。</p>
+<noscript>表示例の確認にはJavaScriptを有効にしてください。</noscript>
+</section>
+<section>
+<h2>JSONを取得する</h2>
+<div class="endpoint"><code><a id="api" href="forecast.json">https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/forecast.json</a></code><button type="button" class="copy">URLをコピー</button></div>
+<p>認証不要の公開ファイルです。GETで取得し、10〜15分ほどキャッシュしてください。更新は日中おおむね毎時、夜間は約3時間ごとの予定です。反映が遅れることがあります。</p>
+<ol>
+<li><code>version</code> が <code>1</code>、<code>route</code> が <code>HND-HAC</code> であることを確認します。</li>
+<li><code>flights</code> から搭乗日 <code>date</code>（日本時間）と便名 <code>flight</code> の両方が一致する行を選びます。配列の順番には依存しないでください。</li>
+<li><code>status</code> が <code>available</code> で、有効期間内の便に限り <code>score</code> を「運航参考スコア 82.5 / 100」の形式で表示します。0点も有効です。<code>detail_url</code> から該当便の詳細を開けます。</li>
+<li>運航情報を優先し、出発済み・欠航・運航状況が不明の便には点数を表示しません。取得失敗時は点数だけを消し、交通情報は残してください。</li>
+</ol>
+<details><summary>時刻・各項目と非表示条件</summary>
+<p>時刻はタイムゾーン付きISO 8601です。<code>updated_at</code> は主予報の取得、<code>generated_at</code> はページの生成、<code>reference_date</code> は掲載基準日です。<code>artifact_id</code> はサイトと共通の公開版IDです。</p>
+<p>表示のたびに <code>updated_at ≤ generated_at ≤ 現在時刻 &lt; expires_at</code> と <code>現在時刻 &lt; display_until</code> を確認してください。時刻不明時は表示できません。予報の有効期限は日本時間の6時台〜20時台に取得した場合は150分、その他は270分です。各便の表示期限はこの期限と到着予定30分後の早い方です。</p>
+<p><code>status</code> は生成時のスコアの状態です。<code>expired</code> は表示終了、<code>cancelled</code> は当サイトに登録済みの欠航、<code>unavailable</code> は算出不可、<code>stale</code> は予報の期限切れ・取得時刻不明です。欠航をリアルタイムに網羅する機能はありません。</p>
+<p>有効な点数は0〜97です。<code>grade</code> は本サイトの記号、<code>risk</code> は代表的な注意項目で、項目なしは <code>null</code> です。点数なしの行では点数・記号・注意項目・表示期限・詳細URLが <code>null</code> です。</p>
+</details>
+</section>
+<section>
+<h2>既存の交通欄に組み込む</h2>
+<p>羽田を出発する運航予定便の行に次の要素を入れます。日付・便名・出発時刻は掲載側の値に置き換えてください。下のコードは書式例です。</p>
+<pre><code>&lt;span data-hac-flight="ANA1893"
+      data-date="YYYY-MM-DD"
+      data-departure="12:30" hidden&gt;&lt;/span&gt;</code></pre>
+<p>次の読み込みを1ページに1回だけ追加します。WordPressではテーマ側に設置できます。</p>
+<pre><code>&lt;script type="module"
+  src="https://toyo1621.github.io/8jo-flight-forecast-bot/static/flight-score-embed.js"&gt;&lt;/script&gt;</code></pre>
+<p>表示部品が10分ごとにデータを取得し、予報取得時刻と、便の詳細へリンクしたスコアを表示します。欠航などに変わった場合は掲載側で要素を取り除いてください。外部スクリプトを使わず、JSONをサーバー側で取得する方法も選べます。</p>
+<h3>表示欄に添える文例</h3>
+<p>スコア提供　<a href="../../">八丈島便 運航の目安</a>（<a href="#credits">出典・ご利用上の注意</a>）<br>独自の参考指標です。実際の運航確率やANAの公式判断ではありません。</p>
+<details><summary>出典・注意書きのHTMLを表示</summary>
+<pre><code>&lt;p&gt;スコア提供　&lt;a href="https://toyo1621.github.io/8jo-flight-forecast-bot/"&gt;八丈島便 運航の目安&lt;/a&gt;&lt;br&gt;
+独自の参考指標です。実際の運航確率やANAの公式判断ではありません。&lt;br&gt;
+気象予報は &lt;a href="https://open-meteo.com/"&gt;Open-Meteo&lt;/a&gt;（&lt;a href="https://creativecommons.org/licenses/by/4.0/"&gt;CC BY 4.0&lt;/a&gt;）経由で取得しスコア提供元で加工。公共交通オープンデータセンター提供の運航実績等を利用しています。&lt;br&gt;
+&lt;a href="https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/#credits"&gt;出典・免責・スコアのお問い合わせ&lt;/a&gt;&lt;/p&gt;</code></pre>
+</details>
+</section>
+<section id="credits">
+<h2>出典・ご利用上の注意</h2>
+<p>スコアはそのまま掲載し、提供元とこのページへのリンクを添えてください。気象データの出典も下記のように表示してください。再提供・商用利用をご希望の場合は事前にご相談ください。更新の継続や時刻は保証していません。</p>
+<p>気象庁モデル等の予報を <a href="https://open-meteo.com/">Open-Meteo</a>（<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>）経由で取得し、当サイトで加工しています。運航実績の集計には<a href="https://www.odpt.org/">公共交通オープンデータセンター</a>提供の公共交通データ等を利用しています。</p>
+<p>データの正確性・完全性はセンター、協議会、提供事業者のいずれも保証していません。スコアや表示についてのご質問は<a href="https://forms.gle/7m2JsHjdi2dNe4Rk6">サイト運営者の問い合わせフォーム</a>へお寄せください。交通事業者への直接のお問い合わせはお控えください。</p>
+</section>
+</main>
+<footer><a href="../../guide/">スコアの見方・計算方法</a>　／　<a href="../../">八丈島便 運航の目安</a></footer>
+<script type="module" src="../../static/flight-score-demo.js"></script>
+</body></html>

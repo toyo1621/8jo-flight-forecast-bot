@@ -523,3 +523,45 @@ def test_build_site_publishes_only_previous_two_months_of_history(tmp_path):
     assert validate_site(tmp_path) == [
         "公開対象外の日別ファイルが残っています: forecast/2026-08-31/index.html"
     ]
+
+
+def test_public_feed_matches_rendered_forecasts_and_publication(tmp_path, stub_detailed_history):
+    import json
+
+    now = datetime.fromisoformat("2026-12-16T09:15:00+09:00")
+    weather = {
+        "wind_direction": 180.0, "wind_speed": 5.0, "wind_gusts": 12.0,
+        "cloud_cover_low": 30, "visibility": 7.0, "precipitation": 0.0,
+    }
+    stub_detailed_history[0].update(weather)
+    stub_detailed_history.extend([
+        {**stub_detailed_history[0], "date": f"2026-08-{d}"} for d in range(10, 16)
+    ])
+    bundle = {
+        "weather": {f"2026-12-{d}T{hour:02d}:00": weather for d in range(16, 20) for hour in (8, 13, 17)},
+        "ensembles": {}, "typhoon_impacts": {}, "notices": [], "data_updated_at": now.isoformat(),
+    }
+    with (
+        patch("flight_forecast.build_static.load_forecast_bundle", return_value=bundle),
+        patch("flight_forecast.build_static.save_prediction_snapshots", side_effect=len),
+        patch("flight_forecast.build_static.save_prediction_publication_candidates", return_value=12),
+        patch("flight_forecast.build_static.fetch_published_forecast_archive", return_value=[]),
+        patch("flight_forecast.build_static.load_access_stats", return_value={"days": []}),
+    ):
+        build_site(tmp_path, now_provider=lambda: now)
+    path = tmp_path / "api/v1/forecast.json"
+    feed = json.loads(path.read_text())
+    assert len(feed["flights"]) == 9
+    assert feed["flights"][0]["status"] == "expired"
+    assert feed["flights"][1]["status"] == "available"
+    html = (tmp_path / "index.html").read_text()
+    for row in feed["flights"][1:]:
+        tile = html.split(f'id="flight-{row["date"]}-{row["flight"]}"', 1)[1].split("</article>", 1)[0]
+        assert f'<strong>{row["score"]}</strong>' in tile
+        assert row["risk"] in tile
+    assert validate_site(tmp_path) == []
+    feed["flights"][1]["score"] = 1.0
+    path.write_text(json.dumps(feed))
+    assert any("トップページと一致" in s for s in validate_site(tmp_path))
+    path.write_text(json.dumps({**feed, "artifact_id": "wrong"}))
+    assert any("公開版" in s for s in validate_site(tmp_path))
