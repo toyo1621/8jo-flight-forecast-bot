@@ -1,4 +1,4 @@
-import {findScore, fresh, watchScores} from './flight-score.js';
+import {comparisonText, endedToday, findScore, fresh, watchScores} from './flight-score.js?v=2';
 
 const stamp = document.querySelector('#stamp');
 const tabs = document.querySelector('#tabs');
@@ -7,7 +7,7 @@ const copy = document.querySelector('.copy');
 const time = new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
 });
-const statusLabels = {cancelled: '欠航発表あり', unavailable: '算出不可', expired: '表示終了'};
+const statusLabels = {cancelled: '欠航発表あり', unavailable: '算出不可', expired: '予測表示終了'};
 let selected;
 let lastView;
 let latest;
@@ -67,8 +67,11 @@ function render(data, now) {
       link.setAttribute('aria-label', flight.flight + 'の詳細');
       link.href = row.detail_url;
       el.append(text('b', row.score.toFixed(1) + ' / 100'), text('span', row.risk ?? '注意項目なし'), link);
+      const models = comparisonText(row);
+      if (models) el.append(text('small', models));
     } else {
-      el.append(text('span', statusLabels[flight.status] ?? '表示終了'));
+      const label = flight.status === 'available' ? '算出不可' : flight.status_label ?? statusLabels[flight.status];
+      el.append(text('span', endedToday(flight, now) ? '予測表示終了' : label ?? '算出不可'));
     }
     rows.append(el);
   }

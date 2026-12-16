@@ -18,6 +18,7 @@ def feed(updated=STAMP, generated=STAMP, **changes):
         "similar_history": [{"status": "private"}],
         "wind_speed": 9.0,
         "gfs_probability": 12.3,
+        "ecmwf_probability": 91.2,
         "warning_msg": "視程不良リスク小（4km）、突風注意小 (予報突風: 10.5 m/s)",
         **changes,
     }
@@ -39,6 +40,7 @@ def feed(updated=STAMP, generated=STAMP, **changes):
 
 def test_feed_selects_only_the_published_scores_and_hnd_flights():
     data = feed()
+    assert data["disclaimer"] == "独自の参考指標です。運航可否は最終的に機長・航空会社の判断に従ってください。"
     assert data["artifact_id"] == "forecast-id"
     assert data["expires_at"] == "2026-12-16T09:30:00+09:00"
     assert [(f["date"], f["flight"]) for f in data["flights"]] == [
@@ -48,6 +50,8 @@ def test_feed_selects_only_the_published_scores_and_hnd_flights():
         "flight": "ANA1891",
         "date": "2026-12-16",
         "score": 82.5,
+        "model_scores": {"GFS": 12.3, "ECMWF": 91.2},
+        "status_label": "予測表示中",
         "grade": "〇",
         "status": "available",
         "display_until": "2026-12-16T08:50:00+09:00",
@@ -87,6 +91,9 @@ def test_feed_selects_only_the_published_scores_and_hnd_flights():
 def test_unavailable_entries_never_disclose_scores(changes, status):
     row = feed(**changes)["flights"][0]
     assert row["status"] == status
+    assert row["model_scores"] == {"GFS": None, "ECMWF": None}
+    if status == "expired":
+        assert row["status_label"] == "予測表示終了"
     assert all(
         row[k] is None
         for k in ("score", "grade", "risk", "detail_url", "display_until")
@@ -98,3 +105,10 @@ def test_night_expiry_follows_fetch_not_build_and_keeps_zero():
     assert result["expires_at"] == "2026-12-16T07:30:00+09:00"
     row = result["flights"][0]
     assert (row["grade"], row["score"], row["risk"]) == ("×", 0, None)
+
+
+@pytest.mark.parametrize("value", [None, True, -1, 98, float("nan"), float("inf")])
+def test_model_scores_preserve_zero_and_reject_invalid_values_independently(value):
+    row = feed(gfs_probability=value, ecmwf_probability=0)["flights"][0]
+    assert row["score"] == 82.5
+    assert row["model_scores"] == {"GFS": None, "ECMWF": 0}

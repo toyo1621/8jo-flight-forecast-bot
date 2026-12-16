@@ -2,6 +2,20 @@
 const site = 'https://toyo1621.github.io/8jo-flight-forecast-bot/';
 const endpoint = site + 'api/v1/forecast.json';
 const jstDate = now => new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+const validScore = score => Number.isFinite(score) && score >= 0 && score <= 97;
+
+export function comparisonText(row) {
+  if (row?.status !== 'available' || !row.model_scores) return '';
+  return ['GFS', 'ECMWF'].map(model => {
+    const value = row.model_scores[model];
+    return model + ' ' + (validScore(value) ? value.toFixed(1) : '—');
+  }).join('　');
+}
+
+export function endedToday(row, now = Date.now()) {
+  return row?.date === jstDate(now) && (row.status === 'expired'
+    || (row.status === 'available' && now >= Date.parse(row.display_until)));
+}
 
 export function fresh(data, now = Date.now()) {
   return data?.version === 1 && data.route === 'HND-HAC' && Array.isArray(data.flights)
@@ -13,7 +27,7 @@ export function findScore(data, date, flight, now = Date.now()) {
   if (!fresh(data, now) || !/^ANA189[135]$/.test(flight) ||
       !/^\d{4}-\d\d-\d\d$/.test(date) || date < jstDate(now)) return null;
   const row = data.flights.find(r => r?.date === date && r.flight === flight);
-  if (row?.status !== 'available' || !Number.isFinite(row.score) || row.score < 0 || row.score > 97
+  if (row?.status !== 'available' || !validScore(row.score)
       || !(now < Date.parse(row.display_until))
       || row.detail_url !== site + 'forecast/' + date + '/#flight-' + date + '-' + flight) return null;
   return row;
@@ -70,8 +84,10 @@ export function mountScores() {
       const beforeDeparture = /^([01]\d|2[0-3]):[0-5]\d$/.test(departure)
         && now < departureTime;
       if (!row || !beforeDeparture) {
-        slot.hidden = true;
-        slot.replaceChildren();
+        const entry = fresh(data, now) && data.flights.find(r => r.date === date && r.flight === hacFlight);
+        const ended = endedToday(entry, now);
+        slot.textContent = ended ? '予測表示終了' : '';
+        slot.hidden = !ended;
         continue;
       }
       nextDeparture = Math.min(nextDeparture, departureTime);
@@ -80,7 +96,8 @@ export function mountScores() {
       const link = document.createElement('a');
       link.href = row.detail_url;
       link.textContent = '運航参考スコア ' + row.score.toFixed(1) + ' / 100';
-      slot.replaceChildren(link, '　予報取得 ' + clock.format(new Date(data.updated_at)));
+      const models = comparisonText(row);
+      slot.replaceChildren(link, models ? '　' + models : '', '　予報取得 ' + clock.format(new Date(data.updated_at)));
       slot.hidden = false;
     }
     return nextDeparture;

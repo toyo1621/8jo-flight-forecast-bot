@@ -28,10 +28,12 @@ button:hover{border-color:#006484}
 .tabs button{flex:1;padding:7px 0}
 .tabs [aria-pressed=true],.copy{color:white;background:#075774;border-color:#075774}
 #rows{border:1px solid #d4e1e5;background:white;border-radius:10px;margin:10px 0;overflow:hidden}
-.entry{display:grid;grid-template-columns:1fr 1fr 1.45fr auto;padding:14px 16px}
+.entry{display:grid;grid-template-columns:1fr 1fr 1.45fr auto;row-gap:2px;padding:14px 16px}
 .entry+.entry{border-top:1px solid #d8e3e7}
 .entry b{font-size:18px;color:#045b75;font-variant-numeric:tabular-nums}
 .entry span{font-size:14px}
+.entry small{grid-column:2/-1;font-variant-numeric:tabular-nums;color:#385c70}
+.entry span:last-child{grid-column:2/-1}
 .entry a,.line a{font-weight:600;font-size:14px}
 pre,.endpoint{padding:15px 18px;background:#e5eef2;border-radius:8px;margin:12px 0}
 .endpoint{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -45,6 +47,7 @@ footer{padding-bottom:48px;border:0}
  main,header>div,footer{padding-inline:16px}
  .entry{grid-template-columns:1fr auto;gap:3px 10px;padding:11px 14px}
  .entry :nth-child(even){justify-self:end}
+ .entry small{grid-column:1/-1;grid-row:2;font-size:13px}
  .endpoint{flex-direction:column;align-items:stretch}
  .tabs{font-size:14px}
  h1{font-size:24px}
@@ -63,7 +66,8 @@ footer{padding-bottom:48px;border:0}
 <p id="stamp" class="muted" role="status">公開データを確認しています…</p>
 <div id="tabs" class="tabs" role="group" aria-label="搭乗日"></div>
 <div id="rows" hidden></div>
-<p class="muted">運航参考スコアは100点満点の独自指標です。実際の運航確率やANAの公式判断ではありません。八丈島発の折り返し便は対象外です。</p>
+<p class="muted">運航参考スコアは100点満点です。主予報は気象庁モデル、比較はGFS・ECMWFです。八丈島発の折り返し便は対象外です。</p>
+<p class="muted">独自の参考指標です。運航可否は最終的に機長・航空会社の判断に従ってください。</p>
 <noscript>表示例の確認にはJavaScriptを有効にしてください。</noscript>
 </section>
 <section>
@@ -79,8 +83,8 @@ footer{padding-bottom:48px;border:0}
 <details><summary>時刻・各項目と非表示条件</summary>
 <p>時刻はタイムゾーン付きISO 8601です。<code>updated_at</code> は主予報の取得、<code>generated_at</code> はページの生成、<code>reference_date</code> は掲載基準日です。<code>artifact_id</code> はサイトと共通の公開版IDです。</p>
 <p>表示のたびに <code>updated_at ≤ generated_at ≤ 現在時刻 &lt; expires_at</code> と <code>現在時刻 &lt; display_until</code> を確認してください。時刻不明時は表示できません。予報の有効期限は日本時間の6時台〜20時台に取得した場合は150分、その他は270分です。各便の表示期限はこの期限と到着予定30分後の早い方です。</p>
-<p><code>status</code> は生成時のスコアの状態です。<code>expired</code> は表示終了、<code>cancelled</code> は当サイトに登録済みの欠航、<code>unavailable</code> は算出不可、<code>stale</code> は予報の期限切れ・取得時刻不明です。欠航をリアルタイムに網羅する機能はありません。</p>
-<p>有効な点数は0〜97です。<code>grade</code> は本サイトの記号、<code>risk</code> は代表的な注意項目で、項目なしは <code>null</code> です。点数なしの行では点数・記号・注意項目・表示期限・詳細URLが <code>null</code> です。</p>
+<p><code>status</code> は生成時のスコアの状態です。<code>status_label</code> は日本語の表示名です。<code>expired</code> は「予測表示終了」、<code>cancelled</code> は当サイトに登録済みの欠航、<code>unavailable</code> は算出不可、<code>stale</code> は予報の期限切れ・取得時刻不明です。欠航をリアルタイムに網羅する機能はありません。</p>
+<p><code>score</code> が主予報、<code>model_scores.GFS</code> と <code>model_scores.ECMWF</code> が比較用のスコアです。算出できないモデルは <code>null</code>（表示例では「—」）です。<br>有効な点数は0〜97です。<code>grade</code> は本サイトの記号、<code>risk</code> は代表的な注意項目で、項目なしは <code>null</code> です。点数なしの行では主スコア・両比較スコア・記号・注意項目・表示期限・詳細URLが <code>null</code> です。</p>
 </details>
 </section>
 <section>
@@ -92,12 +96,12 @@ footer{padding-bottom:48px;border:0}
 <p>次の読み込みを1ページに1回だけ追加します。WordPressではテーマ側に設置できます。</p>
 <pre><code>&lt;script type="module"
   src="https://toyo1621.github.io/8jo-flight-forecast-bot/static/flight-score-embed.js"&gt;&lt;/script&gt;</code></pre>
-<p>表示部品が10分ごとにデータを取得し、予報取得時刻と、便の詳細へリンクしたスコアを表示します。欠航などに変わった場合は掲載側で要素を取り除いてください。外部スクリプトを使わず、JSONをサーバー側で取得する方法も選べます。</p>
+<p>表示部品が10分ごとにデータを取得し、主スコアから便の詳細へリンクし、GFS・ECMWFの比較スコアと予報取得時刻を添えます。当日の予測表示期限を過ぎた便の要素には「予測表示終了」と表示します。欠航などに変わった場合は掲載側で要素を取り除いてください。外部スクリプトを使わず、JSONをサーバー側で取得する方法も選べます。</p>
 <h3>表示欄に添える文例</h3>
-<p>スコア提供　<a href="../../">八丈島便 運航の目安</a>（<a href="#credits">出典・ご利用上の注意</a>）<br>独自の参考指標です。実際の運航確率やANAの公式判断ではありません。</p>
+<p>スコア提供　<a href="../../">八丈島便 運航の目安</a>（<a href="#credits">出典・ご利用上の注意</a>）<br>独自の参考指標です。運航可否は最終的に機長・航空会社の判断に従ってください。</p>
 <details><summary>出典・注意書きのHTMLを表示</summary>
 <pre><code>&lt;p&gt;スコア提供　&lt;a href="https://toyo1621.github.io/8jo-flight-forecast-bot/"&gt;八丈島便 運航の目安&lt;/a&gt;&lt;br&gt;
-独自の参考指標です。実際の運航確率やANAの公式判断ではありません。&lt;br&gt;
+独自の参考指標です。運航可否は最終的に機長・航空会社の判断に従ってください。&lt;br&gt;
 気象予報は &lt;a href="https://open-meteo.com/"&gt;Open-Meteo&lt;/a&gt;（&lt;a href="https://creativecommons.org/licenses/by/4.0/"&gt;CC BY 4.0&lt;/a&gt;）経由で取得しスコア提供元で加工。公共交通オープンデータセンター提供の運航実績等を利用しています。&lt;br&gt;
 &lt;a href="https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/#credits"&gt;出典・免責・スコアのお問い合わせ&lt;/a&gt;&lt;/p&gt;</code></pre>
 </details>
@@ -110,5 +114,5 @@ footer{padding-bottom:48px;border:0}
 </section>
 </main>
 <footer><a href="../../guide/">スコアの見方・計算方法</a>　／　<a href="../../">八丈島便 運航の目安</a></footer>
-<script type="module" src="../../static/flight-score-demo.js"></script>
+<script type="module" src="../../static/flight-score-demo.js?v=2"></script>
 </body></html>

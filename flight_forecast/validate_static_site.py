@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 
 from flight_forecast.app_config import MAX_PROBABILITY, flights_on
 from flight_forecast.build_static import SITE_URL
+from flight_forecast.score_feed import DISCLAIMER, STATUS_LABELS
 
 
 class PageParser(HTMLParser):
@@ -99,6 +100,8 @@ def validate_score_feed(output_dir, manifest):
             errors.append("連携データのバージョンまたは路線が不正です。")
         if any(data[key] != manifest[key] for key in ("artifact_id", "generated_at")):
             errors.append("連携データとmanifestの公開版が一致しません。")
+        if data["disclaimer"] != DISCLAIMER:
+            errors.append("連携データの免責文が一致しません。")
         first = date.fromisoformat(data["reference_date"])
         expected = {
             (day.isoformat(), spec["number"])
@@ -111,6 +114,12 @@ def validate_score_feed(output_dir, manifest):
             return errors
         home = (output_dir / "index.html").read_text(encoding="utf-8")
         for row in flights:
+            if row["status_label"] != STATUS_LABELS[row["status"]]:
+                errors.append("連携データの表示名が一致しません。")
+            models = row["model_scores"]
+            if not isinstance(models, dict) or set(models) != {"GFS", "ECMWF"}:
+                errors.append("連携データの比較モデルが不正です。")
+                continue
             if row["status"] == "available":
                 if type(row["score"]) not in (float, int) or not 0 <= row["score"] <= MAX_PROBABILITY:
                     errors.append("連携スコアが範囲外です。")
@@ -125,12 +134,22 @@ def validate_score_feed(output_dir, manifest):
                 tile = home.partition(f'id="{key}"')[2].partition("</article>")[0]
                 if f'<strong>{row["score"]}</strong>' not in tile:
                     errors.append(f"連携スコアがトップページと一致しません: {key}")
+                for model, value in models.items():
+                    marker = f'alt="{model}"'
+                    item = tile.partition(marker)[2].partition("</li>")[0]
+                    if value is None and not item:
+                        continue
+                    if (type(value) not in (float, int) or not 0 <= value <= MAX_PROBABILITY
+                            or f"<span>{value}</span>" not in item):
+                        errors.append(f"{model}がトップページと一致しません: {key}")
                 path = output_dir / "forecast" / row["date"] / "index.html"
                 if row["detail_url"] != f"{SITE_URL}forecast/{row['date']}/#{key}" or (
                     not path.is_file() or f'id="{key}"' not in path.read_text(encoding="utf-8")
                 ):
                     errors.append(f"連携データの詳細リンクが不正です: {key}")
-            elif any(row[key] is not None for key in ("score", "grade", "risk", "display_until", "detail_url")):
+            elif any(value is not None for value in models.values()) or any(
+                row[key] is not None for key in ("score", "grade", "risk", "display_until", "detail_url")
+            ):
                 errors.append("非表示便に連携スコアまたは詳細情報が含まれています。")
     except (OSError, KeyError, TypeError, ValueError) as exc:
         errors.append(f"api/v1/forecast.jsonが不正です: {exc}")

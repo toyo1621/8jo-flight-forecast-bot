@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {findScore, fresh} from '../static/flight-score.js';
+import {comparisonText, endedToday, findScore, fresh} from '../static/flight-score.js';
 
 const date = '2026-12-16';
 const flight = 'ANA1893';
@@ -34,4 +34,20 @@ test('rejects invalid scores, cancelled entries and untrusted detail links', () 
                      {status: 'cancelled'}, {detail_url: 'https://example.org/'}, {display_until: null}]) {
     assert.equal(findScore({...data, flights: [{...entry, ...bad}]}, date, flight, now), null);
   }
+});
+
+test('labels both model scores and distinguishes zero from missing', () => {
+  const row = {...entry, model_scores: {GFS: 0, ECMWF: 96.3}};
+  assert.equal(comparisonText(row), 'GFS 0.0　ECMWF 96.3');
+  assert.equal(comparisonText({...entry, model_scores: {ECMWF: null}}), 'GFS —　ECMWF —');
+  assert.equal(comparisonText({...row, status: 'expired'}), '');
+  assert.equal(comparisonText(entry), '');
+});
+
+test('recognizes both published and elapsed display cutoffs on the JST service date', () => {
+  assert.equal(endedToday(entry, now), false);
+  assert.equal(endedToday(entry, Date.parse(entry.display_until)), true);
+  assert.equal(endedToday({...entry, status: 'expired', display_until: null}, now), true);
+  assert.equal(endedToday({...entry, status: 'cancelled'}, now), false);
+  assert.equal(endedToday(entry, Date.parse('2026-12-17T00:00:00+09:00')), false);
 });
