@@ -35,13 +35,15 @@ def test_access_stats_failure_cannot_block_forecast_pages_build():
 def test_pages_backup_checks_the_shared_cloudflare_slots_before_building():
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    assert 'cron: "7 * * * *"' in workflow
-    assert 'cron: "37 0-12,21-23 * * *"' in workflow
-    for cron in ("15 21", "20 2", "45 5", "50 12"):
-        assert f'cron: "{cron} * * *"' in workflow
-    assert "if: github.event_name == 'schedule'" in workflow
+    assert [line.strip() for line in workflow.splitlines() if "- cron:" in line] == [
+        '- cron: "7 * * * *"',
+        '- cron: "37 0-12,21-23 * * *"',
+    ]
+    assert "github.event_name == 'schedule' ||" in workflow
+    assert "github.event_name == 'workflow_dispatch' && !inputs.full_quality_checks" in workflow
+    assert "github.actor != 'github-actions[bot]'" in workflow
     assert 'await publicationDue()' in workflow
-    assert "github.event_name != 'schedule' || needs.fallback.outputs.fresh != 'true'" in workflow
+    assert "!cancelled() && needs.fallback.outputs.fresh != 'true'" in workflow
     assert "!cancelled() && needs.build.result == 'success'" in workflow
 
 

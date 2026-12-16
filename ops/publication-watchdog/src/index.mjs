@@ -4,23 +4,12 @@ const MINUTE = 60_000;
 const JST = 9 * 60 * MINUTE;
 const DAY = 1440 * MINUTE;
 
-// HND departures in the published winter schedule through 2027-03-27.
-// Keep checking the same times until the next timetable has been verified.
-const DEPARTURES = [7 * 60 + 25, 12 * 60 + 30, 15 * 60 + 55];
-const POST_TIMES = [...DEPARTURES.map(time => time - 60), 22 * 60];
-const LEAD_MINUTES = 15;
-
 export function publicationSlot(now) {
   const midnight = Math.floor((now.getTime() + JST) / DAY) * DAY - JST;
   const minute = Math.floor((now - midnight) / MINUTE);
   const period = minute >= 6 * 60 && minute < 22 * 60 ? 30 : 60;
   const regular = minute - minute % period;
-  // After a delayed invocation, catch up only the latest window.
-  const post = POST_TIMES.find(time => time - LEAD_MINUTES > regular && time - LEAD_MINUTES <= minute);
-  return {
-    start: midnight + (post ? post - LEAD_MINUTES : regular) * MINUTE,
-    deadline: post ? midnight + post * MINUTE : null,
-  };
+  return { start: midnight + regular * MINUTE };
 }
 
 async function getJson(fetcher, url, headers = {}) {
@@ -35,7 +24,7 @@ function timestamp(value) {
   return typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
 }
 
-// Shared with the scheduled GitHub fallback. A successful rebuild using
+// Shared with GitHub Pages. A successful rebuild using
 // cached forecasts cannot satisfy a new publication window.
 export async function publicationDue(now = new Date(), fetcher = fetch) {
   const slot = publicationSlot(now);
@@ -75,7 +64,6 @@ export async function checkPublication(env, { now = new Date(), fetcher = fetch 
     timestamp(run.created_at) >= check.start);
   if (attempts.length >= 2) return { ...check, status: "exhausted" };
   // Allow for a few seconds of dispatch latency around each 5-minute tick.
-  // Do not let a previous slot suppress a pre-post refresh.
   if (attempts.some(run => now - timestamp(run.created_at) < 9 * MINUTE)) {
     return { ...check, status: "cooldown" };
   }

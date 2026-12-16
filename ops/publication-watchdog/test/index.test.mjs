@@ -16,7 +16,7 @@ const run = (time, extra) => ({
   created_at: at(time).toISOString(), ...extra,
 });
 
-function fake({ data = feed(at("11:01")), runs = [], dispatchStatus = 204,
+function fake({ data = feed(at("10:31")), runs = [], dispatchStatus = 204,
                 feedStatus = 200, runsStatus = 200 } = {}) {
   const calls = [];
   const fetcher = async (url, options) => {
@@ -36,7 +36,7 @@ function fake({ data = feed(at("11:01")), runs = [], dispatchStatus = 204,
   return { calls, fetcher };
 }
 
-test("one cron polls every five minutes and a healthy day has 40 regular + 4 priority slots", async () => {
+test("one cron polls every five minutes and a healthy day has exactly 40 regular slots", async () => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
   assert.deepEqual(config.triggers.crons, ["*/5 * * * *"]);
   let data = feed(new Date(at("00:00") - 30 * MINUTE));
@@ -52,17 +52,17 @@ test("one cron polls every five minutes and a healthy day has 40 regular + 4 pri
   }
   const regular = Array.from({ length: 24 }, (_, h) =>
     h >= 6 && h < 22 ? [h * 60, h * 60 + 30] : [h * 60]).flat();
-  assert.deepEqual(dispatched, [...regular, 370, 675, 880, 1305].sort((a, b) => a - b));
+  assert.deepEqual(dispatched, regular);
 });
 
-test("posting deadlines use HND departures minus one hour plus the 22:00 evening post", async () => {
-  for (const time of ["06:25", "11:30", "14:55", "22:00"]) {
-    const deadline = at(time);
-    const start = new Date(deadline - 15 * MINUTE);
-    assert.equal(publicationSlot(start).deadline, +deadline);
-    assert.equal(publicationSlot(new Date(start - 1)).deadline, null);
+test("former pre-post windows only recover missing regular forecasts", async () => {
+  for (const [slot, time] of [
+    ["06:00", "06:10"], ["11:00", "11:15"], ["14:30", "14:40"], ["21:30", "21:45"],
+  ]) {
+    const start = at(slot);
     for (const offset of [0, 5, 10]) {
-      const tick = new Date(+start + offset * MINUTE);
+      const tick = new Date(+at(time) + offset * MINUTE);
+      assert.equal(publicationSlot(tick).start, +start);
       const stale = fake({ data: feed(new Date(start - 1), start) });
       assert.equal((await publicationDue(tick, stale.fetcher)).due, true);
       const fresh = fake({ data: feed(start) });
@@ -102,8 +102,8 @@ test("active main runs block duplicates, including collection, schedule and push
   }
 });
 
-test("another branch or previous slot cannot suppress a priority refresh", async () => {
-  const { fetcher } = fake({ runs: [run("11:11"), run("11:14", { head_branch: "feature", status: "queued" })] });
+test("another branch or previous slot cannot suppress a regular refresh", async () => {
+  const { fetcher } = fake({ runs: [run("10:59"), run("11:14", { head_branch: "feature", status: "queued" })] });
   assert.equal((await checkPublication(env, { now, fetcher })).status, "dispatched");
 });
 
