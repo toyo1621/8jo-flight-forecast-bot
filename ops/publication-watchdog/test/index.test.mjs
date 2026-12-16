@@ -1,146 +1,80 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { checkPublication, staleThresholdMs } from "../src/index.mjs";
+import { checkPublication, publicationDue, publicationSlot } from "../src/index.mjs";
 
-const HOUR = 60 * 60 * 1000;
-const now = new Date("2026-09-30T06:45:00Z"); // 15:45 JST
-const manifest = (generatedAt) => ({
-  generated_at: generatedAt,
-  run_id: "12345",
+const MINUTE = 60000;
+const env = { GITHUB_ACTIONS_TOKEN: "test" };
+const at = time => new Date("2026-12-16T" + time + ":00+09:00");
+const now = at("11:15");
+const feed = (updated, generated = updated) => ({
+  version: 1, route: "HND-HAC", updated_at: updated.toISOString(),
+  generated_at: generated.toISOString(), expires_at: new Date(+updated + 150 * MINUTE).toISOString(),
+});
+const run = (time, extra) => ({
+  head_branch: "main", status: "completed", event: "workflow_dispatch",
+  created_at: at(time).toISOString(), ...extra,
 });
 
-function fakeFetch({ publishedAt, runs = [], dispatchStatus = 204 } = {}) {
+function fake({ data = feed(at("11:01")), runs = [], dispatchStatus = 204,
+                feedStatus = 200, runsStatus = 200 } = {}) {
   const calls = [];
   const fetcher = async (url, options) => {
     calls.push({ url, options });
-    if (url.endsWith("build-manifest.json")) {
-      return Response.json(manifest(publishedAt));
+    if (new URL(url).hostname === "toyo1621.github.io") {
+      assert.equal(options.headers.Authorization, undefined);
+      assert.equal(options.cache, "no-store");
+      return Response.json(data, { status: feedStatus });
     }
-    if (url.includes("/runs?")) {
-      return Response.json({ workflow_runs: runs.map((run) => ({ head_branch: "main", ...run })) });
-    }
-    return dispatchStatus === 200
-      ? Response.json({ workflow_run_id: 987 }, { status: 200 })
+    assert.equal(new URL(url).hostname, "api.github.com");
+    assert.equal(options.headers.Authorization, "Bearer test");
+    if (url.includes("/runs?")) return Response.json({ workflow_runs: runs }, { status: runsStatus });
+    assert.ok(url.endsWith("/pages.yml/dispatches"));
+    return dispatchStatus === 200 ? Response.json({ workflow_run_id: 987 })
       : new Response(null, { status: dispatchStatus });
   };
   return { calls, fetcher };
 }
 
-test("cron preserves routine checks and checks twice before each posting deadline in JST", () => {
+test("one cron polls every five minutes and a healthy day has 40 regular + 4 priority slots", async () => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
-  const jstTimes = config.triggers.crons.flatMap((expression) => {
-    const [minute, hours] = expression.split(" ");
-    return hours.split(",").flatMap((hour) => minute.split(",").map(
-      (value) => ((Number(hour) + 9) % 24) * 60 + Number(value),
-    ));
-  });
-  const expected = [
-    ...[0, 3, 6, 8, 10, 12, 14, 16, 18, 20, 22].map((hour) => hour * 60 + 45),
-    ...[7, 18].flatMap((hour) => [hour * 60 + 12, hour * 60 + 22]),
-  ];
-  assert.deepEqual(jstTimes.sort((a, b) => a - b), expected.sort((a, b) => a - b));
+  assert.deepEqual(config.triggers.crons, ["*/5 * * * *"]);
+  let data = feed(new Date(at("00:00") - 30 * MINUTE));
+  const dispatched = [];
+  for (let minute = 0; minute < 1440; minute += 5) {
+    const tick = new Date(+at("00:00") + minute * MINUTE);
+    const { fetcher } = fake({ data });
+    const result = await checkPublication(env, { now: tick, fetcher });
+    if (result.status === "dispatched") {
+      dispatched.push(minute);
+      data = feed(new Date(+tick + MINUTE), new Date(+tick + 2 * MINUTE));
+    } else assert.equal(result.status, "fresh");
+  }
+  const regular = Array.from({ length: 24 }, (_, h) =>
+    h >= 6 && h < 22 ? [h * 60, h * 60 + 30] : [h * 60]).flat();
+  assert.deepEqual(dispatched, [...regular, 370, 675, 880, 1305].sort((a, b) => a - b));
 });
 
-test("freshness threshold follows JST daytime, including boundaries", () => {
-  assert.equal(staleThresholdMs(new Date("2026-09-29T21:00:00Z")), 2.5 * HOUR);
-  assert.equal(staleThresholdMs(new Date("2026-09-30T13:59:00Z")), 2.5 * HOUR);
-  assert.equal(staleThresholdMs(new Date("2026-09-30T14:00:00Z")), 4.5 * HOUR);
-});
-
-test("fresh manifest never calls GitHub", async () => {
-  const { calls, fetcher } = fakeFetch({ publishedAt: new Date(now - 2 * HOUR).toISOString() });
-  const result = await checkPublication({}, { now, fetcher });
-  assert.equal(result.status, "fresh");
-  assert.equal(calls.length, 1);
-});
-
-test("posting checks require a publication in the 07:00 or 18:00 JST hour", async () => {
-  for (const windowStart of ["2026-12-05T07:00:00+09:00", "2026-12-05T18:00:00+09:00"]) {
-    const windowMs = Date.parse(windowStart);
-    const scheduledTime = windowMs + 12 * 60 * 1000;
-    const now = new Date(scheduledTime + 1000);
-    for (const [offsetMs, expectedStatus, expectedCalls] of [
-      [0, "fresh", 1],
-      [-1000, "dispatched", 3],
-    ]) {
-      const { calls, fetcher } = fakeFetch({
-        publishedAt: new Date(windowMs + offsetMs).toISOString(),
-      });
-      const result = await checkPublication(
-        { GITHUB_ACTIONS_TOKEN: "test" }, { now, scheduledTime, fetcher },
-      );
-      assert.equal(result.status, expectedStatus);
-      assert.equal(calls.length, expectedCalls);
+test("posting deadlines use HND departures minus one hour plus the 22:00 evening post", async () => {
+  for (const time of ["06:25", "11:30", "14:55", "22:00"]) {
+    const deadline = at(time);
+    const start = new Date(deadline - 15 * MINUTE);
+    assert.equal(publicationSlot(start).deadline, +deadline);
+    assert.equal(publicationSlot(new Date(start - 1)).deadline, null);
+    for (const offset of [0, 5, 10]) {
+      const tick = new Date(+start + offset * MINUTE);
+      const stale = fake({ data: feed(new Date(start - 1), start) });
+      assert.equal((await publicationDue(tick, stale.fetcher)).due, true);
+      const fresh = fake({ data: feed(start) });
+      assert.equal((await checkPublication({}, { now: tick, ...fresh })).status, "fresh");
+      assert.equal(fresh.calls.length, 1);
     }
   }
 });
 
-test("the second posting check respects active runs and manual-dispatch cooldown", async () => {
-  const scheduledTime = Date.parse("2026-12-05T18:22:00+09:00");
-  const now = new Date(scheduledTime);
-  for (const [status, expected] of [["in_progress", "running"], ["completed", "cooldown"]]) {
-    const { calls, fetcher } = fakeFetch({
-      publishedAt: new Date(now - HOUR).toISOString(),
-      runs: [{
-        status, event: "workflow_dispatch",
-        created_at: new Date(now - 10 * 60 * 1000).toISOString(),
-      }],
-    });
-    const result = await checkPublication(
-      { GITHUB_ACTIONS_TOKEN: "test" }, { now, scheduledTime, fetcher },
-    );
-    assert.equal(result.status, expected);
-    assert.equal(calls.length, 2);
-  }
-});
-
-test("delayed posting checks revert to normal freshness after the deadline", async () => {
-  const scheduledTime = Date.parse("2026-12-05T07:22:00+09:00");
-  const now = new Date("2026-12-05T07:30:00+09:00");
-  const { calls, fetcher } = fakeFetch({ publishedAt: new Date(now - HOUR).toISOString() });
-  const result = await checkPublication({}, { now, scheduledTime, fetcher });
-  assert.equal(result.status, "fresh");
-  assert.equal(calls.length, 1);
-});
-
-test("stale manifest waits for active Pages run", async () => {
-  const { calls, fetcher } = fakeFetch({
-    publishedAt: new Date(now - 3 * HOUR).toISOString(),
-    runs: [{ status: "in_progress", event: "schedule" }],
-  });
-  const result = await checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher });
-  assert.equal(result.status, "running");
-  assert.equal(calls.length, 2);
-});
-
-test("recent manual dispatch suppresses repeated recovery", async () => {
-  const { calls, fetcher } = fakeFetch({
-    publishedAt: new Date(now - 3 * HOUR).toISOString(),
-    runs: [{
-      status: "completed",
-      event: "workflow_dispatch",
-      created_at: new Date(now - HOUR).toISOString(),
-    }],
-  });
-  const result = await checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher });
-  assert.equal(result.status, "cooldown");
-  assert.equal(calls.length, 2);
-});
-
-test("a run on another branch does not suppress main recovery", async () => {
-  const { calls, fetcher } = fakeFetch({
-    publishedAt: new Date(now - 3 * HOUR).toISOString(),
-    runs: [{ status: "in_progress", event: "workflow_dispatch", head_branch: "feature" }],
-  });
-  const result = await checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher });
-  assert.equal(result.status, "dispatched");
-  assert.equal(calls.length, 3);
-});
-
-test("stale manifest dispatches lightweight Pages workflow after CI gate", async () => {
-  const { calls, fetcher } = fakeFetch({ publishedAt: new Date(now - 3 * HOUR).toISOString() });
-  const result = await checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher });
+test("a newly generated cached forecast is still stale", async () => {
+  const { fetcher, calls } = fake({ data: feed(at("10:31"), now) });
+  const result = await checkPublication(env, { now, fetcher });
   assert.equal(result.status, "dispatched");
   assert.equal(calls.length, 3);
   assert.equal(calls[2].options.method, "POST");
@@ -149,33 +83,58 @@ test("stale manifest dispatches lightweight Pages workflow after CI gate", async
   });
 });
 
-test("invalid manifest and missing token cannot trigger a dispatch", async () => {
-  const bad = fakeFetch({ publishedAt: "2026-09-30T04:00:00" });
-  await assert.rejects(checkPublication({}, { now, fetcher: bad.fetcher }), /generated_at/);
-  assert.equal(bad.calls.length, 1);
-
-  const stale = fakeFetch({ publishedAt: new Date(now - 3 * HOUR).toISOString() });
-  await assert.rejects(checkPublication({}, { now, fetcher: stale.fetcher }), /GITHUB_ACTIONS_TOKEN/);
-  assert.equal(stale.calls.length, 2);
+test("missing, malformed, future, expired or unavailable feeds allow guarded recovery", async () => {
+  for (const options of [
+    { data: null }, { data: { ...feed(now), updated_at: "2026-12-16T11:15:00" } },
+    { data: feed(at("11:18")) }, { data: { ...feed(now), expires_at: now.toISOString() } },
+    { data: { ...feed(now), updated_at: null } }, { feedStatus: 503 },
+  ]) {
+    const { fetcher } = fake(options);
+    assert.equal((await checkPublication(env, { now, fetcher })).status, "dispatched");
+  }
 });
 
-test("GitHub dispatch failure is reported, not treated as success", async () => {
-  const { fetcher } = fakeFetch({
-    publishedAt: new Date(now - 3 * HOUR).toISOString(),
-    dispatchStatus: 403,
-  });
-  await assert.rejects(
-    checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher }),
-    /HTTP 403/,
-  );
+test("active main runs block duplicates, including collection, schedule and push runs", async () => {
+  for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
+    const { calls, fetcher } = fake({ runs: [run("11:00", { status, event: "schedule" })] });
+    assert.equal((await checkPublication(env, { now, fetcher })).status, "running");
+    assert.equal(calls.length, 2);
+  }
 });
 
-test("GitHub dispatch response with run ID is accepted", async () => {
-  const { fetcher } = fakeFetch({
-    publishedAt: new Date(now - 3 * HOUR).toISOString(),
-    dispatchStatus: 200,
-  });
-  const result = await checkPublication({ GITHUB_ACTIONS_TOKEN: "test" }, { now, fetcher });
-  assert.equal(result.status, "dispatched");
+test("another branch or previous slot cannot suppress a priority refresh", async () => {
+  const { fetcher } = fake({ runs: [run("11:11"), run("11:14", { head_branch: "feature", status: "queued" })] });
+  assert.equal((await checkPublication(env, { now, fetcher })).status, "dispatched");
+});
+
+test("waits for propagation, retries once and bounds dispatch even during an outage", async () => {
+  for (const [time, attempts, status] of [
+    ["11:20", ["11:15"], "cooldown"],
+    ["11:25", ["11:15"], "dispatched"],
+    ["11:29", ["11:15", "11:25"], "exhausted"],
+    ["11:30", ["11:15", "11:25"], "dispatched"],
+  ]) {
+    const { fetcher, calls } = fake({ runs: attempts.map(t => run(t)), feedStatus: 503 });
+    assert.equal((await checkPublication(env, { now: at(time), fetcher })).status, status);
+    assert.equal(calls.length, status === "dispatched" ? 3 : 2);
+  }
+});
+
+test("no dispatch on missing secret or unverified GitHub run state", async () => {
+  const missing = fake();
+  await assert.rejects(checkPublication({}, { now, ...missing }), /GITHUB_ACTIONS_TOKEN/);
+  assert.equal(missing.calls.length, 1);
+  for (const options of [{ runs: null }, { runsStatus: 403 }]) {
+    const bad = fake(options);
+    await assert.rejects(checkPublication(env, { now, ...bad }), /Invalid workflow|HTTP 403/);
+    assert.equal(bad.calls.length, 2);
+  }
+});
+
+test("reports token/rate errors and supports dispatch responses with an ID", async () => {
+  for (const status of [401, 403, 429]) {
+    await assert.rejects(checkPublication(env, { now, ...fake({ dispatchStatus: status }) }), /HTTP 4/);
+  }
+  const result = await checkPublication(env, { now, ...fake({ dispatchStatus: 200 }) });
   assert.equal(result.dispatchedRunId, 987);
 });

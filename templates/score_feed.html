@@ -131,7 +131,7 @@ footer{padding-bottom:36px;border:0}
 <section>
 <h2>JSONを取得する</h2>
 <div class="endpoint"><code><a id="api" href="forecast.json">https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/forecast.json</a></code><button type="button" class="copy">URLをコピー</button></div>
-<p>認証不要の公開ファイルです。GETで取得し、10〜15分ほどキャッシュしてください。更新は日中おおむね毎時、夜間は約3時間ごとの予定です。反映が遅れることがあります。</p>
+<p>認証不要の公開ファイルです。GETで取得し、10〜15分ほどキャッシュしてください。更新は日中は30分ごと、夜間は1時間ごとの予定です。反映が遅れることがあります。</p>
 <ol>
 <li><code>version</code> が <code>1</code>、<code>route</code> が <code>HND-HAC</code> であることを確認します。</li>
 <li><code>flights</code> から搭乗日 <code>date</code>（日本時間）と便名 <code>flight</code> の両方が一致する行を選びます。配列の順番には依存しないでください。</li>
