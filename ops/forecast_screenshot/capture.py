@@ -10,6 +10,8 @@ from urllib.request import urlopen
 SITE = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
 JST = timezone(timedelta(hours=9))
 WIDTH = 980
+CARD_DAYS = 3
+TABLE_DAYS = 8
 WEATHER_CREDIT = "気象データ：気象庁・GFS・ECMWFほか（Open-Meteo経由）"
 
 
@@ -39,11 +41,11 @@ def capture(page, mode, output, now):
 
     days = board.locator(".days > .day")
     week = board.locator("[data-week-day]")
-    expected = [(today + timedelta(days=i)).isoformat() for i in range(8)]
+    expected = [(today + timedelta(days=i)).isoformat() for i in range(CARD_DAYS + TABLE_DAYS)]
     dates = board.locator(".day-heading time, [data-week-day] summary time")
     if dates.evaluate_all("items => items.map(t => t.dateTime)") != expected:
-        raise ValueError("3日分の予報または早見表の5日分を確認できません。")
-    if days.count() != 3 or week.count() != 5 or any(
+        raise ValueError("カードと早見表の日付が今日から10日先まで連続していません。")
+    if days.count() != CARD_DAYS or week.count() != TABLE_DAYS or any(
         day.locator(".forecast-tile").count() != 3 for day in days.all()
     ):
         raise ValueError("3便の表示を確認できません。")

@@ -2,6 +2,7 @@ import math
 from datetime import datetime, timedelta
 
 from flight_forecast.app_config import (
+    FORECAST_DAYS,
     JST,
     LOW_PROBABILITY_THRESHOLD,
     directional_wind_level,
@@ -38,7 +39,7 @@ def build_forecast_board(days, today):
     board = {"reference_date": today.isoformat(), "near": near, "week": week,
              "winter_schedule": winter_schedule(today)}
     by_date = {day["date"]: day for day in days}
-    dates = [today + timedelta(days=offset) for offset in range(8)]
+    dates = [today + timedelta(days=offset) for offset in range(FORECAST_DAYS)]
     board["schedule"] = flights_on(dates[3])
     board["mixed_week"] = board["schedule"] != flights_on(dates[-1])
     if not any(date.isoformat() in by_date for date in dates):
@@ -61,7 +62,7 @@ def build_forecast_board(days, today):
                     flight.get("typhoon_factor") if flight.get("typhoon_adjustment_status") == "applied" else None,
                 ) if flight else []
                 slots.append({"spec": spec, "flight": flight, "factors": labels})
-            week.append({**day, "slots": slots})
+            week.append({**day, "offset": offset, "slots": slots})
     return board
 
 

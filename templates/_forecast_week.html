@@ -1,6 +1,6 @@
 <section class="forecast-week" aria-labelledby="forecast-week-title">
   <div class="forecast-week__heading">
-    <h3 id="forecast-week-title"><span data-forecast-relative hidden>3〜7日先の早見表</span><span data-forecast-absolute>{{ board.week[0].date_label }}〜{{ board.week[-1].date_label }}の早見表</span></h3>
+    <h3 id="forecast-week-title"><span data-forecast-relative hidden>{{ board.week[0].offset }}〜{{ board.week[-1].offset }}日先の早見表</span><span data-forecast-absolute>{{ board.week[0].date_label }}〜{{ board.week[-1].date_label }}の早見表</span></h3>
     <span>運航参考スコア / 100</span>
   </div>
   <div class="week-grid week-columns" aria-hidden="true">
