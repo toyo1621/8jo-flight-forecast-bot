@@ -12,6 +12,19 @@ const dayFormat = new Intl.DateTimeFormat('ja-JP', {
 const statusLabels = {cancelled: '欠航発表あり', unavailable: '算出不可', expired: '予測表示終了'};
 let lastView;
 
+const themes = document.querySelectorAll('.themes button');
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  for (const button of themes) button.setAttribute('aria-pressed', button.dataset.theme === theme);
+}
+setTheme(document.documentElement.dataset.theme || 'dark');
+for (const button of themes) {
+  button.onclick = () => {
+    setTheme(button.dataset.theme);
+    try { localStorage.setItem('hac-score-theme', button.dataset.theme); } catch {}
+  };
+}
+
 copy.onclick = async () => {
   try {
     await navigator.clipboard.writeText(document.querySelector('#api').href);
@@ -68,12 +81,27 @@ function render(data, now) {
       const link = text('a', '便の詳細 ›');
       link.setAttribute('aria-label', dayFormat.format(new Date(date)) + ' ' + flight.flight + 'の詳細');
       link.href = row.detail_url;
-      el.append(text('b', row.score.toFixed(1) + ' / 100'), text('span', row.risk ?? '注意項目なし'), link);
+      const score = document.createElement('b');
+      score.classList.toggle('low', row.score < 60);
+      const grade = text('span', row.grade ?? '');
+      grade.className = row.grade === '△' ? 'grade caution' : 'grade';
+      const unit = text('span', '/ 100');
+      unit.className = 'unit';
+      score.append(grade, row.score.toFixed(1), unit);
+      const risk = text('span', row.risk ?? '注意項目なし');
+      risk.className = row.risk ? 'risk' : 'risk none';
+      el.append(score);
       const models = comparisonText(row);
       if (models) el.append(text('small', models));
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      actions.append(risk, link);
+      el.append(actions);
     } else {
       const label = flight.status === 'available' ? '算出不可' : flight.status_label ?? statusLabels[flight.status];
-      el.append(text('span', endedToday(flight, now) ? '予測表示終了' : label ?? '算出不可'));
+      const status = text('span', endedToday(flight, now) ? '予測表示終了' : label ?? '算出不可');
+      status.className = 'status';
+      el.append(status);
     }
     day.append(el);
   }
