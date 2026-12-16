@@ -28,6 +28,7 @@ from flight_forecast.prediction_provenance import (
     runtime_prediction_identity,
 )
 from flight_forecast.presentation import active_forecast_days, build_forecast_board
+from flight_forecast.score_feed import build_score_feed
 from flight_forecast.visibility_statistics import build_visibility_cancellation_summary
 from flight_forecast.web_app import (
     BASE_DIR,
@@ -228,6 +229,11 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     access_stats = load_access_stats()
     updated_at = format_forecast_timestamp(bundle.get("data_updated_at")) or "取得時刻不明"
     current_days = [day for day in days if day["date"] >= today_iso]
+    board = build_forecast_board(current_days, today)
+    feed = build_score_feed(
+        board, updated_at=bundle.get("data_updated_at"), generated_at=generated_at,
+        artifact_id=artifact_id, site_url=SITE_URL,
+    )
     display_days = active_forecast_days(current_days)
     date_pages = [
         (
@@ -305,7 +311,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     with app.app_context():
         html = render_template(
             "index.html",
-            board=build_forecast_board(current_days, today),
+            board=board,
             error=None,
             updated_at=updated_at,
             notices=bundle["notices"],
@@ -662,6 +668,12 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         page_path.parent.mkdir(parents=True, exist_ok=True)
         page_path.write_text(page_html, encoding="utf-8")
     shutil.copytree(BASE_DIR / "static", output_dir / "static", dirs_exist_ok=True)
+    feed_dir = output_dir / "api" / "v1"
+    feed_dir.mkdir(parents=True, exist_ok=True)
+    (feed_dir / "forecast.json").write_text(
+        json.dumps(feed, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8"
+    )
+    shutil.copyfile(BASE_DIR / "templates" / "score_feed.html", feed_dir / "index.html")
     manifest = {
         "artifact_id": artifact_id,
         "generated_at": generated_at,

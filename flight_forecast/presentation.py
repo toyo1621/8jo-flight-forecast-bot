@@ -1,7 +1,8 @@
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from flight_forecast.app_config import (
+    JST,
     LOW_PROBABILITY_THRESHOLD,
     directional_wind_level,
     flights_on,
@@ -114,6 +115,11 @@ def decorate_flight_for_display(flight):
             }
         )
     return decorated
+
+
+def flight_display_end(date_string, arrival_time):
+    arrival = datetime.strptime(f"{date_string}T{arrival_time}", "%Y-%m-%dT%H:%M").replace(tzinfo=JST)
+    return arrival + timedelta(minutes=30)
 
 
 def active_forecast_days(days):

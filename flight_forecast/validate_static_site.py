@@ -1,11 +1,13 @@
 import argparse
 import json
 import sys
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from xml.etree import ElementTree
 
+from flight_forecast.app_config import MAX_PROBABILITY, flights_on
 from flight_forecast.build_static import SITE_URL
 
 
@@ -84,6 +86,57 @@ def _output_path(output_dir, url):
     return output_dir / relative / "index.html" if not Path(relative).suffix else output_dir / relative
 
 
+def validate_score_feed(output_dir, manifest):
+    directory = output_dir / "api" / "v1"
+    errors = []
+    assets = [output_dir / "static" / f"flight-score{name}.js" for name in ("", "-demo", "-embed")]
+    for path in [directory / "index.html", *assets]:
+        if not path.is_file():
+            errors.append(f"連携ファイルがありません: {path.relative_to(output_dir)}")
+    try:
+        data = json.loads((directory / "forecast.json").read_text(encoding="utf-8"))
+        if data["version"] != 1 or data["route"] != "HND-HAC":
+            errors.append("連携データのバージョンまたは路線が不正です。")
+        if any(data[key] != manifest[key] for key in ("artifact_id", "generated_at")):
+            errors.append("連携データとmanifestの公開版が一致しません。")
+        first = date.fromisoformat(data["reference_date"])
+        expected = {
+            (day.isoformat(), spec["number"])
+            for day in (first + timedelta(days=i) for i in range(3))
+            for spec in flights_on(day)
+        }
+        flights = data["flights"]
+        if len(flights) != len(expected) or {(r["date"], r["flight"]) for r in flights} != expected:
+            errors.append("連携データの対象日・便名が不正です。")
+            return errors
+        home = (output_dir / "index.html").read_text(encoding="utf-8")
+        for row in flights:
+            if row["status"] == "available":
+                if type(row["score"]) not in (float, int) or not 0 <= row["score"] <= MAX_PROBABILITY:
+                    errors.append("連携スコアが範囲外です。")
+                key = f"flight-{row['date']}-{row['flight']}"
+                updated, generated, until, expires = (
+                    datetime.fromisoformat(stamp) for stamp in (
+                        data["updated_at"], data["generated_at"], row["display_until"], data["expires_at"]
+                    )
+                )
+                if not updated <= generated < until <= expires:
+                    errors.append(f"連携データの表示期限が不正です: {key}")
+                tile = home.partition(f'id="{key}"')[2].partition("</article>")[0]
+                if f'<strong>{row["score"]}</strong>' not in tile:
+                    errors.append(f"連携スコアがトップページと一致しません: {key}")
+                path = output_dir / "forecast" / row["date"] / "index.html"
+                if row["detail_url"] != f"{SITE_URL}forecast/{row['date']}/#{key}" or (
+                    not path.is_file() or f'id="{key}"' not in path.read_text(encoding="utf-8")
+                ):
+                    errors.append(f"連携データの詳細リンクが不正です: {key}")
+            elif any(row[key] is not None for key in ("score", "grade", "risk", "display_until", "detail_url")):
+                errors.append("非表示便に連携スコアまたは詳細情報が含まれています。")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        errors.append(f"api/v1/forecast.jsonが不正です: {exc}")
+    return errors
+
+
 def validate_site(output_dir):
     errors = []
     manifest_path = output_dir / "build-manifest.json"
@@ -133,6 +186,8 @@ def validate_site(output_dir):
     sitemap = ElementTree.parse(output_dir / "sitemap.xml")
     namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     sitemap_urls = [node.text for node in sitemap.findall("s:url/s:loc", namespace)]
+    if SITE_URL in sitemap_urls:
+        errors.extend(validate_score_feed(output_dir, manifest))
     sitemap_files = {_output_path(output_dir, url) for url in sitemap_urls}
     for path in sorted((output_dir / "forecast").glob("*/index.html")):
         if path not in sitemap_files:

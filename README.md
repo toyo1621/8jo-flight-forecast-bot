@@ -41,6 +41,12 @@
 
 実績にひもづく気象データにはモデル値や補完値が含まれ、空港の実測値とは限りません。[計算仕様](docs/forecast_spec.md)で選定や補正の詳細を、[評価方法](docs/evaluation.md)で公開値と運航実績の比較方法を説明しています。
 
+## 運航参考スコアの連携
+
+[表示デモと組み込み手順](https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/) ／ [公開JSON](https://toyo1621.github.io/8jo-flight-forecast-bot/api/v1/forecast.json)
+
+Pagesのビルドでトップと同じ3日分を出力します。搭乗日と便名で照合し、出発前の羽田発3便に限り、予報取得時刻と提供元を添えて表示します。欠航・表示終了・算出不可・期限切れのスコアは表示しません。静的ファイルなので、利用側でも現在時刻と `expires_at`・`display_until` の照合が必要です。埋め込み部品の判定テストは `node --test tests/test_flight_score.mjs` で実行できます。
+
 ## 公開・開発
 
 GitHub Actionsが予報・実績を取得し、Pythonで定期生成した静的ページをGitHub Pagesに公開します。閲覧者のブラウザからBigQueryに直接接続する構成ではありません。ビルドで記録した予測は、公開HTMLと成果物IDを照合できた場合に公開済みとして扱います。
