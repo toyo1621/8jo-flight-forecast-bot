@@ -7,10 +7,8 @@ on:
     branches: [main]
     types: [completed]
   schedule:
-    # Backup starts 13 minutes early (UTC). Neither trigger refreshes the site.
+    # Backup at 06:42 JST for the single 06:55 JST post. Neither trigger refreshes the site.
     - cron: "42 21 * * *"
-    - cron: "47 2,12 * * *"
-    - cron: "12 6 * * *"
   # Manual and implementation-change runs are always previews.
   workflow_dispatch:
   push:

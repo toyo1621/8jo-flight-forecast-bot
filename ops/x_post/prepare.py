@@ -17,18 +17,18 @@ from ops.forecast_screenshot.capture import (
 )
 
 START = date(2026, 12, 17)
-SLOTS = {"06:55": "ANA1891", "12:00": "ANA1893", "15:25": "ANA1895", "22:00": None}
+AUTO_POST_TIME = "06:55"
+# Other times select the content of manual previews only.
+PREVIEW_SLOTS = {AUTO_POST_TIME: "ANA1891", "12:00": "ANA1893", "15:25": "ANA1895", "22:00": None}
 GRACE = timedelta(minutes=5)
 OUTPUT = Path("dist/x-post")
 
 
 def due_slot(now):
     now = now.astimezone(JST)
-    if now.date() >= START:
-        for clock in SLOTS:
-            target = datetime.fromisoformat(f"{now.date()}T{clock}:00+09:00")
-            if target - timedelta(minutes=30) <= now < target + GRACE:
-                return target
+    target = datetime.fromisoformat(f"{now.date()}T{AUTO_POST_TIME}:00+09:00")
+    if now.date() >= START and target - timedelta(minutes=30) <= now < target + GRACE:
+        return target
     return None
 
 
@@ -65,7 +65,7 @@ def caption(feed, artifact, now, flight):
         and checked_time(r["display_until"]) > now + timedelta(minutes=1)
     ) for r in rows):
         raise ValueError("対象便の有効な予報・欠航発表がありません。")
-    subject = f"{flight}（{list(SLOTS.values()).index(flight) + 1}便）" if flight else "明日の3便"
+    subject = f"{flight}（{list(PREVIEW_SLOTS.values()).index(flight) + 1}便）" if flight else "明日の3便"
     return (
         f"【{day.month}/{day.day}（{'月火水木金土日'[day.weekday()]}）羽田発→八丈島】\n"
         f"{subject}の運航目安\n"
@@ -99,9 +99,9 @@ def prepare(target=None):
                 time.sleep(4)
         now = datetime.now(JST)
         clock = target.strftime("%H:%M") if target else next(
-            (clock for clock in SLOTS if clock >= now.strftime("%H:%M")), "22:00"
+            (clock for clock in PREVIEW_SLOTS if clock >= now.strftime("%H:%M")), "22:00"
         )
-        flight = SLOTS[clock]
+        flight = PREVIEW_SLOTS[clock]
         text = caption(feed, artifact, now, flight)
         capture(page, "day" if flight else "night", OUTPUT, now)
         browser.close()
