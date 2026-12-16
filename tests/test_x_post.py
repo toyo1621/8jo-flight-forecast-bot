@@ -5,7 +5,13 @@ from unittest.mock import Mock
 import pytest
 
 from ops.forecast_screenshot.capture import JST
-from ops.x_post.prepare import SLOTS, caption, check_window, due_slot
+from ops.x_post.prepare import (
+    AUTO_POST_TIME,
+    PREVIEW_SLOTS,
+    caption,
+    check_window,
+    due_slot,
+)
 from ops.x_post.publish import send
 
 MORNING = datetime(2026, 12, 17, 6, 55, tzinfo=JST)
@@ -23,7 +29,7 @@ def forecast(now, night=False):
     }
 
 
-def test_only_four_daily_slots_in_japan_and_never_before_launch():
+def test_only_morning_slot_in_japan_and_never_before_launch():
     assert due_slot(MORNING - timedelta(days=1)) is None
     midnight = MORNING.replace(hour=0, minute=0)
     targets = set()
@@ -33,12 +39,22 @@ def test_only_four_daily_slots_in_japan_and_never_before_launch():
         if target:
             targets.add(target.strftime("%H:%M"))
             assert -timedelta(minutes=30) <= now - target < timedelta(minutes=5)
-    assert targets == {"06:55", "12:00", "15:25", "22:00"}
-    assert list(SLOTS.values()) == ["ANA1891", "ANA1893", "ANA1895", None]
+    assert targets == {"06:55"}
+    assert PREVIEW_SLOTS[AUTO_POST_TIME] == "ANA1891"
+    assert due_slot(MORNING - timedelta(minutes=30)) == MORNING
+    assert due_slot(MORNING + timedelta(days=1)) == MORNING + timedelta(days=1)
     check_window(MORNING, MORNING)
     for delta in (-1, 300, 86400):
         with pytest.raises(ValueError):
             check_window(MORNING, MORNING + timedelta(seconds=delta))
+
+
+@pytest.mark.parametrize("hour, minute", [(12, 0), (15, 25), (22, 0)])
+def test_non_morning_previews_cannot_be_sent(hour, minute):
+    target = MORNING.replace(hour=hour, minute=minute)
+    assert target.strftime("%H:%M") in PREVIEW_SLOTS
+    with pytest.raises(ValueError):
+        check_window(target, target)
 
 
 def test_caption_contains_date_flight_source_time_and_disclaimer_without_url():
@@ -111,6 +127,7 @@ def test_failed_upload_or_ambiguous_post_never_retries():
 
 def test_workflow_serializes_and_reserves_posts_but_never_sends_manual_previews():
     workflow = (Path(__file__).parents[1] / ".github/workflows/x_post.yml").read_text()
+    assert [line.strip() for line in workflow.splitlines() if "- cron:" in line] == ['- cron: "42 21 * * *"']
     assert "cancel-in-progress: false" in workflow
     assert 'actions/artifacts?name=$name' in workflow
     assert workflow.index("actions/upload-artifact@") < workflow.index("secrets.X_API_KEY")
