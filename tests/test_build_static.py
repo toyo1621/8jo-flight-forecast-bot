@@ -539,7 +539,13 @@ def test_public_feed_matches_rendered_forecasts_and_publication(tmp_path, stub_d
     ])
     bundle = {
         "weather": {f"2026-12-{d}T{hour:02d}:00": weather for d in range(16, 20) for hour in (8, 13, 17)},
-        "ensembles": {}, "typhoon_impacts": {}, "notices": [], "data_updated_at": now.isoformat(),
+        "ensembles": {
+            "2026-12-16T13:00": [
+                {**weather, "_model": "gfs_seamless", "wind_speed": 4.0},
+                {**weather, "_model": "ecmwf_ifs025", "wind_speed": 7.0},
+            ]
+        },
+        "typhoon_impacts": {}, "notices": [], "data_updated_at": now.isoformat(),
     }
     with (
         patch("flight_forecast.build_static.load_forecast_bundle", return_value=bundle),
@@ -560,8 +566,17 @@ def test_public_feed_matches_rendered_forecasts_and_publication(tmp_path, stub_d
         assert f'<strong>{row["score"]}</strong>' in tile
         assert row["risk"] in tile
     assert validate_site(tmp_path) == []
+    models = feed["flights"][1]["model_scores"]
+    assert all(v is not None for v in models.values())
+    assert models["GFS"] != models["ECMWF"]
+    original = path.read_text()
+    models["ECMWF"] = models["GFS"]
+    path.write_text(json.dumps(feed))
+    assert any("ECMWFがトップページと一致" in s for s in validate_site(tmp_path))
+    feed = json.loads(original)
     feed["flights"][1]["score"] = 1.0
     path.write_text(json.dumps(feed))
     assert any("トップページと一致" in s for s in validate_site(tmp_path))
-    path.write_text(json.dumps({**feed, "artifact_id": "wrong"}))
+    path.write_text(json.dumps({**json.loads(original), "artifact_id": "wrong"}))
     assert any("公開版" in s for s in validate_site(tmp_path))
+    path.write_text(original)
