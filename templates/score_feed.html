@@ -6,64 +6,122 @@
 <meta name="robots" content="noindex">
 <title>運航参考スコアの連携ガイド｜八丈島便 運航の目安</title>
 <meta name="description" content="羽田発・八丈島行き3便の運航参考スコアをウェブサイトに表示するためのJSONと組み込み例です。">
+<link rel="icon" href="../../static/favicon.svg">
+<script>
+try {
+  if (localStorage.getItem('hac-score-theme') === 'light') document.documentElement.dataset.theme = 'light';
+} catch {}
+</script>
 <style>
+:root{
+ color-scheme:dark;
+ --sky:#102a38;--bg:#080f16;--panel:#142630;--line:#37515e;
+ --ink:#eff8ff;--muted:#c6dce1;--link:#ace2f4;--accent:#aae5df;
+ --score:#5ac7ff;--caution:#ffc45e;--warning:#ffd08b;--selected:#20485a;
+}
+:root[data-theme=light]{
+ color-scheme:light;
+ --sky:#e4f3fa;--bg:#f5f9fb;--panel:#fff;--line:#c3d6df;
+ --ink:#102b3b;--muted:#436171;--link:#075b80;--accent:#086b65;
+ --score:#00689a;--caution:#994500;--warning:#8a4907;--selected:#cdeaf8;
+}
 *{box-sizing:border-box}
-body{margin:0;background:#f3f7f8;color:#183140;font:16px/1.75 system-ui,"Noto Sans JP",sans-serif;overflow-wrap:anywhere}
-main,header>div,footer{max-width:820px;margin:auto;padding:0 22px}
-header{background:#0a2334;color:white;padding:24px 0 32px;border-bottom:4px solid #4cd9c0}
-nav,.line,.entry{display:flex;align-items:center;gap:12px}
-nav,.line{justify-content:space-between;flex-wrap:wrap}
-nav{font-size:14px;font-weight:600}
-a{color:#006484;text-underline-offset:3px}
-header a{color:#a7f6e8}nav span{font:600 13px monospace;letter-spacing:1px}
-h1{font-size:clamp(24px,5vw,34px);line-height:1.35;margin:32px 0 10px;letter-spacing:.02em;text-wrap:balance}
-h2{font-size:21px;margin:0}
-h3{font-size:17px;margin:22px 0 4px}
-p{margin:6px 0 12px}header p{color:#d4e7ef;margin-bottom:0}
-section,footer{padding-block:26px;border-bottom:1px solid #cadbe1}
-small,.muted,footer{font-size:14px;color:#506875}
-button{border:1px solid #b9ced6;border-radius:7px;background:white;color:#145470;font:inherit;cursor:pointer;padding:7px 14px}
-button:hover{border-color:#006484}
-.copy{color:white;background:#075774;border-color:#075774}
-.day{border:1px solid #ccdee5;background:white;border-radius:10px;margin:14px 0;overflow:hidden}
-.day h3{display:flex;align-items:center;gap:12px;margin:0;padding:8px 16px;background:#e2eff3;color:#14485d;font-size:16px}
-.day h3 span{min-width:4em;text-align:center;background:#075774;color:white;border-radius:5px;font-size:14px}
-.entry{display:grid;grid-template-columns:1fr 1fr 1.45fr 5em;row-gap:2px;padding:10px 16px}
-.entry+.entry{border-top:1px solid #d8e3e7}
-.entry b{font-size:18px;color:#045b75;font-variant-numeric:tabular-nums}
-.entry span{font-size:14px}
-.entry small{grid-column:2/-1;font-variant-numeric:tabular-nums;color:#385c70}
-.entry span:last-child{grid-column:2/-1}
-.entry a{justify-self:end}
-.entry a,.line a{font-weight:600;font-size:14px}
-pre,.endpoint{padding:15px 18px;background:#e5eef2;border-radius:8px;margin:12px 0}
-.endpoint{display:flex;align-items:center;justify-content:space-between;gap:12px}
-pre,code{font:14px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-pre{background:#102d3d;color:#e5f5fc}pre code{white-space:inherit}
-ul,ol{padding-left:1.3em;margin-block:8px}
+body{margin:0;background:linear-gradient(180deg,var(--sky),var(--bg) 42rem);color:var(--ink);font:15px/1.65 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-wrap:anywhere}
+main,header,footer{width:min(960px,100% - 36px);margin:auto}
+header{padding-top:16px}
+nav,.line,.endpoint,.themes{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+nav{font-size:14px;font-weight:700}
+a,summary{color:var(--link);text-underline-offset:3px}
+a:hover,summary:hover{color:var(--score)}
+:focus-visible{outline:2px solid var(--score);outline-offset:3px}
+button{border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--link);font:inherit;cursor:pointer;padding:6px 12px}
+button:hover{border-color:var(--score)}
+.themes{gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.themes button{display:flex;align-items:center;gap:5px;border:0;background:none;color:var(--muted);padding:5px 9px;font-size:13px}
+.themes button[aria-pressed=true]{background:var(--selected);color:var(--ink)}
+.themes svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round}
+h1{margin:12px 0 4px;border-left:3px solid var(--score);padding-left:12px;font-size:clamp(20px,4vw,30px);line-height:1.3}
+h2{font-size:19px;margin:0}
+h3{font-size:16px;margin:16px 0 4px}
+p{margin:6px 0 10px}
+section,footer{padding-block:18px;border-bottom:1px solid var(--line)}
+section:first-child{padding-block:10px 14px}
+.line h2{font-size:17px}
+.line a{font-size:13px;font-weight:700}
+.muted,footer{font-size:13px;color:var(--muted)}
+.muted{margin:3px 0}
+#rows{margin-bottom:10px}
+.day{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;margin-top:10px}
+.day+.day{border-top:1px solid var(--line);padding-top:9px}
+.day h3{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;margin:0;line-height:1.4}
+.day h3 span{color:var(--accent)}
+.entry{
+ display:grid;grid-template-columns:1fr auto;grid-template-areas:"flight score" "models models" "actions actions";
+ align-items:center;gap:3px 8px;padding:9px 13px 7px;position:relative;
+ border:1px solid var(--line);background:var(--panel);border-radius:8px;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+.entry strong{grid-area:flight;font-size:15px}
+.entry b{grid-area:score;display:flex;align-items:baseline;gap:4px;font-size:26px;line-height:1.15;color:var(--score)}
+.grade{font-size:.7em}
+.entry b.low,.grade.caution{color:var(--caution)}
+.unit{font-size:12px;color:var(--muted)}
+.entry small{grid-area:models;font-size:13px;color:var(--muted)}
+.actions{grid-area:actions;display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid var(--line);padding-top:5px}
+.entry .risk{grid-area:risk;text-wrap:balance;font-size:13px;color:var(--warning)}
+.entry .risk.none{color:var(--muted)}
+.entry a{grid-area:detail;justify-self:end;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
+.entry a::after{content:"";position:absolute;inset:0;border-radius:8px}
+.entry:has(a):is(:hover,:focus-within){border-color:var(--score)}
+.entry:has(.status){grid-template-areas:"flight status";grid-template-columns:auto 1fr}
+.status{grid-area:status;text-align:right;color:var(--muted);font-weight:650;font-size:14px}
+pre,.endpoint{padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:10px 0}
+pre,code{font:14px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre code{white-space:inherit}
+.copy{font-size:14px;font-weight:650;background:var(--selected)}
+ol{padding-left:1.4em;margin-block:8px}
 li+li{margin-top:6px}
-summary{font-weight:650;cursor:pointer;color:#075774;margin:14px 0 8px}
-footer{padding-bottom:48px;border:0}
-@media(max-width:600px){
- main,header>div,footer{padding-inline:16px}
- .entry{grid-template-columns:1fr auto;gap:1px 10px;padding:9px 14px}
- .entry :nth-child(even){justify-self:end}
- .entry small{grid-column:1/-1;grid-row:2;font-size:13px}
+summary{font-weight:650;cursor:pointer;margin:14px 0 8px}
+footer{padding-bottom:36px;border:0}
+@media(max-width:780px){
+ main,header,footer{width:calc(100% - 24px)}
+ header{padding-top:10px}
+ .day{grid-template-columns:1fr;gap:5px}
+ .entry{grid-template-columns:1fr auto auto;grid-template-areas:"flight score detail" "risk models models";gap:3px 12px;padding:7px 10px}
+ .actions{display:contents}
+ .entry b{font-size:21px}
+ .entry small{justify-self:end}
+ .entry small,.entry .risk{font-size:12px}
  .endpoint{flex-direction:column;align-items:stretch}
- .day h3{padding:7px 14px}
- h1{font-size:24px}
+}
+@media(max-width:480px){
+ .themes button{padding:5px 7px;font-size:12px}
+ nav,.muted,.line a{font-size:12px}
+ .line h2,.day h3{font-size:15px}
+ .entry strong{font-size:14px}
+ .entry{gap:3px 7px}
+}
+@media(max-width:355px){
+ .themes svg{display:none}
+ .entry{padding-inline:7px}
+ .entry b{font-size:19px}
+ .entry small{font-size:11px}
 }
 </style>
 </head>
 <body>
-<header><div>
-<nav><a href="../../">八丈島便 運航の目安</a><span>HND → HAC　/　v1</span></nav>
+<header>
+<nav>
+<a href="../../">八丈島便 運航の目安</a>
+<div class="themes" role="group" aria-label="配色">
+<button type="button" data-theme="dark" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14.3A9 9 0 0 1 9.7 3.4a9 9 0 1 0 10.9 10.9Z"/></svg>ダーク</button>
+<button type="button" data-theme="light" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>ライト</button>
+</div>
+</nav>
 <h1>運航参考スコアの連携ガイド</h1>
-<p>羽田発・八丈島行きの3便を、今日から3日分まとめて取得できます。</p>
-</div></header>
+</header>
 <main>
 <section>
-<div class="line"><h2>公開データの表示例</h2><a href="https://www.ana.co.jp/fs/dom/jp/">ANA公式の運航状況 ↗</a></div>
+<div class="line"><h2>羽田発・八丈島行き</h2><a href="https://www.ana.co.jp/fs/dom/jp/">ANA公式の運航状況 ↗</a></div>
 <p id="stamp" class="muted" role="status">公開データを確認しています…</p>
 <div id="rows" hidden></div>
 <p class="muted">運航参考スコアは100点満点です。主予報は気象庁モデル、比較はGFS・ECMWFです。八丈島発の折り返し便は対象外です。</p>
@@ -114,5 +172,5 @@ footer{padding-bottom:48px;border:0}
 </section>
 </main>
 <footer><a href="../../guide/">スコアの見方・計算方法</a>　／　<a href="../../">八丈島便 運航の目安</a></footer>
-<script type="module" src="../../static/flight-score-demo.js?v=3"></script>
+<script type="module" src="../../static/flight-score-demo.js?v=4"></script>
 </body></html>
