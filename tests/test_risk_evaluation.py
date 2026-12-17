@@ -1,0 +1,153 @@
+import json
+from datetime import date
+from itertools import product
+
+import pytest
+
+from flight_forecast import risk_evaluation as risk
+from flight_forecast.forecast_engine import predict_flight_probability
+from flight_forecast.forecast_evaluation import evaluate_rows, markdown_report
+
+DAY = date(2026, 12, 16)
+WEATHER = {"wind_direction": 45, "wind_speed": 9, "wind_gusts": 20, "visibility": 10,
+               "cloud_cover_low": 0, "precipitation": 0}
+
+
+def _row(**overrides):
+    return {
+        "forecast_target_date": DAY, "flight_number": "ANA1891", "model": "jma_seamless",
+        "snapshot_id": "one", "publication_status": "published", "calculation_status": "available",
+        "weather_retrieved_at": "2026-12-16T06:00:00+09:00",
+        "prediction_generated_at": "2026-12-16T06:20:00+09:00",
+        "published_at": "2026-12-16T06:25:00+09:00",
+        "weather_valid_at": "2026-12-16T08:00:00+09:00",
+        "result_recorded_at": "2026-12-16T09:00:00+09:00",
+        "provenance_status": "known", "probability": 70, "outcome_status": "運航",
+        "weather_json": json.dumps({"weather": WEATHER}),
+        "factor_breakdown_json": json.dumps({"base_probability": 100}),
+        **overrides,
+    }
+
+
+def _review(rows, history=()):
+    report = evaluate_rows(rows, generated_at="2026-12-16T23:00:00Z", history=history)
+    assert "気象リスク係数の比較" in markdown_report(report)
+    return report["six_months"]["risk_review"]
+
+
+def test_weather_factor_replay_agrees_with_engine_at_tier_boundaries():
+    for direction, speed, gust in product(
+        [29, 30, 60, 61, 120, 190, 191, 240, 241], [3.9, 4, 6.5, 9, 10], [9, 10, 15, 20]
+    ):
+        weather = dict(WEATHER, wind_direction=direction, wind_speed=speed, wind_gusts=gust)
+        _check_engine(weather)
+    for visibility, cloud, precipitation in product(
+        [None, 0.9, 1, 2, 3, 5], [None, 80, 81, 95], [None, 1.49, 1.5, 6]
+    ):
+        _check_engine(dict(WEATHER, visibility=visibility, cloud_cover_low=cloud, precipitation=precipitation))
+
+
+def _check_engine(weather):
+    actual = predict_flight_probability(**weather, history=[dict(weather, status="運航")] * 5)
+    assert actual["weather_factor"] == round(risk._multiplier(risk._terms(weather)[0]), 6)
+
+
+def test_replay_restores_general_wind_and_preserves_typhoon_and_cap():
+    morning = _review([_row()])["windows"]["morning"]
+    scores = morning["scenarios"]
+    assert scores["current"]["mean_score"] == 74.4
+    assert scores["omit_northeast_gust"]["mean_score"] == 78
+    assert scores["omit_wind"]["mean_score"] == 74.4
+    assert scores["no_weather"]["mean_score"] == 97
+    assert scores["published"]["brier"] == 0.09
+    assert scores["half_mild"]["changed"] == 0
+    assert "northeast_gust_3" in morning["groups"]
+    for status, expected in [("warning_only", 97), ("applied", 80)]:
+        row = _row(factor_breakdown_json={"base_probability": 100, "typhoon_adjustment_status": status,
+                                          "typhoon_factor": 0.8})
+        assert _review([row])["windows"]["morning"]["scenarios"]["no_weather"]["mean_score"] == expected
+
+
+def test_cutoffs_use_publication_time_and_keep_one_forecast_per_flight():
+    rows = [
+        _row(), _row(snapshot_id="two", probability=90, prediction_generated_at="2026-12-16T06:50:00+09:00",
+                     published_at="2026-12-15T21:55:00Z"),
+        _row(probability=5, prediction_generated_at="2026-12-16T06:51:00+09:00",
+             published_at="2026-12-16T06:55:01+09:00"),
+        _row(flight_number="ANA1893", publication_status="candidate"),
+        _row(flight_number="ANA1895", result_recorded_at="2026-12-16T06:24:00+09:00"),
+        _row(flight_number="ANA1895", weather_retrieved_at=None),
+        _row(flight_number="ANA1895", published_at=None),
+        _row(flight_number="ANA1895", model="gfs_seamless"),
+    ]
+    result = _review(rows)["windows"]
+    assert result["morning"]["flights"] == 1
+    assert result["morning"]["scenarios"]["published"]["brier"] == 0.01
+    assert result["before_flight"]["scenarios"]["published"]["brier"] == 0.09
+    assert result["evening_before"]["flights"] == 0
+    assert result["three_days_before"]["scenarios"] == {}
+
+
+def test_history_is_independent_no_replacing_a_missing_forecast_with_collected_weather():
+    history = [
+        dict(WEATHER, date=DAY, status="欠航", flight_number="ANA1891", outcome_state="confirmed"),
+        {"date": DAY, "status": "運航(条件付)", "flight_number": "ANA1893"},
+        {"date": DAY, "status": "予定", "flight_number": "ANA1895"},
+        {"date": date(2026, 6, 16), "status": "欠航", "flight_number": "ANA1891"},
+    ]
+    review = _review([_row(), _row(weather_json="invalid", snapshot_id="two")], history)
+    actual = review["history"]
+    assert actual["flights"] == 2 and actual["legacy"] == 1
+    assert actual["non_operated"] == actual["groups"]["northeast_gust"]["flights"] == 1
+    window = review["windows"]["morning"]
+    assert window["missing_inputs"] == 1 and window["flights"] == 0
+
+
+def test_cloud_rain_visibility_overlap_and_chronological_sensitivity():
+    weather = dict(WEATHER, wind_speed=3, wind_gusts=8, visibility=2.5, precipitation=2, cloud_cover_low=96)
+    rows = [_row(weather_json=weather, outcome_status="条件付き→引返欠航")]
+    old = _row(weather_json=weather, forecast_target_date=date(2026, 10, 16), outcome_status="運航(条件付)")
+    for key in ("weather_retrieved_at", "prediction_generated_at", "published_at",
+                "weather_valid_at", "result_recorded_at"):
+        old[key] = old[key].replace("-12-", "-10-")
+    window = _review([*rows, old])["windows"]["morning"]
+    assert window["groups"]["wet_overlap"]["flights"] == 2
+    assert window["groups"]["visibility_2"]["non_operated"] == 1
+    assert window["scenarios"]["current"]["mean_score"] == 54
+    assert window["scenarios"]["strongest_wet"]["mean_score"] == 75
+    assert window["scenarios"]["strongest_wet"]["non_operated_ge75"] == 1
+    assert window["scenarios"]["half_mild_alone"]["mean_score"] == 54
+    assert window["earlier"]["scenarios"]["current"]["brier"] == pytest.approx(0.46 ** 2)
+    assert window["last_30_days"]["scenarios"]["current"]["brier"] == pytest.approx(0.54 ** 2)
+    assert window["scenarios"]["strongest_wet"]["leave_one_week_out_delta"] == [-0.1491, 0.2709]
+
+
+def test_earlier_forecasts_and_no_duplicate_outcomes():
+    night = _row(weather_retrieved_at="2026-12-15T15:30:00+09:00",
+                 prediction_generated_at="2026-12-15T16:00:00+09:00",
+                 published_at="2026-12-15T22:00:00+09:00")
+    early = _row(weather_retrieved_at="2026-12-13T00:00:00+09:00",
+                 prediction_generated_at="2026-12-13T06:30:00+09:00",
+                 published_at="2026-12-13T06:45:00+09:00")
+    windows = _review([night, early])["windows"]
+    assert windows["morning"]["flights"] == 0
+    assert windows["three_days_before"]["flights"] == windows["evening_before"]["flights"] == 1
+    history = [{"date": DAY, "flight_number": "ANA1891", "status": "欠航"}] * 2
+    duplicate = _review([night], history)
+    assert duplicate["windows"]["evening_before"]["flights"] == 0
+    assert duplicate["history"]["duplicate_flights_excluded"] == 1
+
+
+def test_mild_only_with_southerly_fallback_and_a_new_high_scored_cancellation():
+    weather = dict(WEATHER, wind_direction=150, wind_speed=5, wind_gusts=8,
+                   visibility=6, cloud_cover_low=85)
+    review = _review([_row(weather_json=weather, outcome_status="欠航",
+                           factor_breakdown_json={"base_probability": 90})])
+    morning = review["windows"]["morning"]
+    scores = morning["scenarios"]
+    assert morning["groups"]["southerly_2"]["flights"] == 1
+    assert scores["current"]["mean_score"] == 72.9
+    assert scores["omit_southerly"]["mean_score"] == 79
+    assert scores["half_southerly"]["new_non_operated_ge75"] == 1
+    assert scores["half_mild_alone"]["changed"] == 0
+    assert scores["half_mild"]["mean_score"] == 77
