@@ -96,3 +96,20 @@ def test_compact_model_scores_are_only_on_the_near_cards():
     assert html.count('src="static/flags/us.svg" alt="GFS" width="14" height="10"><span>68.5</span>') == 2
     assert html.count('src="static/flags/eu.svg" alt="ECMWF" width="14" height="10"><span>71.3</span>') == 1
     assert "height=\"10\"><span>70.1</span>" not in html
+
+
+def test_week_shows_daily_confidence_and_distinguishes_missing_data_from_low_confidence():
+    days = [
+        {"date": f"2027-01-0{i}", "date_label": f"1/{i}", "flights": [], "confidence": {"grade": grade}}
+        for i, grade in enumerate(["A", "E", None], start=2)
+    ]
+    board = build_forecast_board(days, date(2026, 12, 30))
+    with app.app_context():
+        html = render_template("_forecast_week.html", board=board)
+    assert html.count('class="week-confidence ') == 8
+    assert html.count("week-confidence confidence--unavailable") == 6
+    for day, grade in [("02", "A"), ("03", "E"), ("04", "評価不可"), ("09", "評価不可")]:
+        row = html.split(f'id="date-2027-01-{day}"', 1)[1].split("</details>", 1)[0]
+        summary, reasons = row.split("</summary>")
+        assert "天候信頼度" in summary and grade in summary.split("天候信頼度", 1)[1]
+        assert f"天候信頼度 <strong>{grade}</strong>" in reasons

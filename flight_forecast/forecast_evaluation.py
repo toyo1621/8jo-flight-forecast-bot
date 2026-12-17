@@ -1,13 +1,16 @@
 import argparse
 import json
 import math
+from bisect import bisect_right
+from calendar import monthrange
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from statistics import mean
 
 from google.cloud import bigquery
 
+from flight_forecast.app_config import JST
 from flight_forecast.bigquery_schema import (
     PREDICTION_PUBLICATION_TABLE,
     PREDICTION_SNAPSHOT_TABLE,
@@ -291,33 +294,52 @@ def rolling_time_evaluation(rows, min_train_dates=3):
     for row in sorted(rows, key=lambda item: (item.get("target_date"), item.get("model", ""))):
         grouped.setdefault(row.get("target_date"), []).append(row)
     dates = [target for target in grouped if target is not None]
+    # Repeated snapshots of a flight with the same observation time always
+    # become available together. Keep their first row for the baseline only.
+    training = {}
+    for target, snapshots in grouped.items():
+        candidates = {}
+        for index, row in enumerate(snapshots):
+            flight = row.get("flight_number")
+            key = (flight, _parse_timestamp(row.get("outcome_observed_at"))) if flight is not None else index
+            candidates.setdefault(key, row)
+        training[target] = list(candidates.values())
     folds = []
     for index, test_date in enumerate(dates):
         train_dates = dates[:index]
         if len(train_dates) < min_train_dates:
             continue
-        train = [row for target in train_dates for row in grouped[target]]
+        train = [row for target in train_dates for row in training[target]]
+        observation_times = sorted({
+            observed for row in train
+            if (observed := _parse_timestamp(row.get("outcome_observed_at"))) is not None
+        })
+        # Only a new observation can change the prior within this fold.
+        priors = {}
         test = grouped[test_date]
         baseline = []
         prior_rates = []
-        available_train_rows = []
+        train_count = 0
         for test_row in test:
             generated_at = _parse_timestamp(test_row.get("prediction_generated_at"))
-            available = _training_rows_available_at(train, generated_at)
-            train_outcomes_for_row = _distinct_outcome_rows(available)
-            available_train_rows.extend(train_outcomes_for_row)
-            prior_for_row = _prior_rate(train_outcomes_for_row)
+            cutoff = bisect_right(observation_times, generated_at) if generated_at else None
+            if cutoff not in priors:
+                available = _training_rows_available_at(train, generated_at)
+                outcomes = _distinct_outcome_rows(available)
+                # The available sets are nested as prediction time advances.
+                train_count = max(train_count, len(outcomes))
+                priors[cutoff] = _prior_rate(outcomes)
+            prior_for_row = priors[cutoff]
             if prior_for_row is not None:
                 prior_rates.append(prior_for_row)
                 baseline.append({**test_row, "probability": prior_for_row})
-        train_outcomes = _distinct_outcome_rows(available_train_rows)
         prior = mean(prior_rates) if prior_rates else None
         folds.append(
             {
                 "train_end": train_dates[-1].isoformat(),
                 "test_date": test_date.isoformat(),
-                "train_count": len(train_outcomes),
-                "train_snapshot_count": len(train),
+                "train_count": train_count,
+                "train_snapshot_count": sum(len(grouped[target]) for target in train_dates),
                 "test_count": len(test),
                 "test_outcome_count": len(_distinct_outcome_rows(test)),
                 "brier_score": brier_score(test),
@@ -390,7 +412,49 @@ def _model_metrics(rows):
     }
 
 
+def _brier_summary(rows):
+    dates = {row["target_date"] for row in rows}
+    return {
+        "first_date": min(dates).isoformat() if dates else None,
+        "last_date": max(dates).isoformat() if dates else None,
+        "day_count": len(dates),
+        "distinct_outcome_count": len(_distinct_outcome_rows(rows)),
+        "count": len(rows),
+        "brier_score": brier_score(rows),
+        "always_operated_brier_score": round(mean(1 - row["outcome"] for row in rows), 6) if rows else None,
+    }
+
+
+def _six_month_report(eligible, today):
+    month = today.month - 6 if today.month > 6 else today.month + 6
+    year = today.year if today.month > 6 else today.year - 1
+    start = date(year, month, min(today.day, monthrange(year, month)[1]))
+    rows = [row for row in eligible if start <= row["target_date"] < today]
+    models = {}
+    for model in sorted({row.get("model", "unknown") for row in rows}):
+        snapshots = [row for row in rows if row.get("model", "unknown") == model]
+        morning = {}
+        for row in snapshots:
+            generated = _parse_timestamp(row["prediction_generated_at"]).astimezone(JST)
+            if generated.date() != row["target_date"] or generated.time() > time(6, 55):
+                continue
+            key = (row["target_date"], row["flight_number"])
+            if key not in morning or generated > morning[key][0]:
+                morning[key] = (generated, row)
+        models[model] = {
+            "snapshots": _brier_summary(snapshots),
+            "morning": _brier_summary([row for _, row in morning.values()]),
+        }
+    return {
+        "start": start.isoformat(),
+        "end": (today - timedelta(days=1)).isoformat(),
+        "overall": _brier_summary(rows),
+        "models": models,
+    }
+
+
 def evaluate_rows(rows, generated_at=None):
+    generated_at = generated_at or datetime.now(UTC).isoformat()
     eligible, excluded = partition_evaluable_predictions(rows, population="all")
     weather_eligible, weather_excluded = partition_evaluable_predictions(
         rows, population="weather_only"
@@ -418,7 +482,8 @@ def evaluate_rows(rows, generated_at=None):
     )
     return {
         "status": "ok" if eligible else "insufficient_data",
-        "generated_at": generated_at or datetime.now(UTC).isoformat(),
+        "generated_at": generated_at,
+        "six_months": _six_month_report(eligible, _parse_timestamp(generated_at).astimezone(JST).date()),
         "evaluation_unit": "published_snapshot",
         "baseline_policy": "rolling_prior_by_target_date",
         "input_count": len(rows),
@@ -536,6 +601,24 @@ def markdown_report(report):
         )
     else:
         lines.append("- なし")
+    period = report["six_months"]
+    lines.extend([
+        "", f"## 直近半年のブライアスコア（{period['start']}〜{period['end']}、日本時間）", "",
+        "当日朝は各便の当日0時から6時55分までに生成された評価対象のうち、最新の1件を使用します。", "",
+        "| モデル | 集計 | 実際の対象日 | 日数 | 便数 | 予測数 | Brier | 常に運航 |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for model, samples in period["models"].items():
+        for key, label in [("snapshots", "全予測"), ("morning", "当日朝")]:
+            sample = samples[key]
+            if sample["count"]:
+                lines.append(
+                    f"| {model} | {label} | {sample['first_date']}〜{sample['last_date']} "
+                    f"| {sample['day_count']} | {sample['distinct_outcome_count']} | {sample['count']} "
+                    f"| {sample['brier_score']} | {sample['always_operated_brier_score']} |"
+                )
+    if not period["models"]:
+        lines.append("\nこの期間に評価可能な予測はありません。")
     lines.extend(["", "## モデル別指標", ""])
     if not report["models"]:
         lines.append("評価可能な予測値がありません。来歴不明、算出不可、時系列条件違反を現在の精度とみなしていません。")
