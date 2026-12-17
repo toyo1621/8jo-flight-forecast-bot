@@ -566,6 +566,13 @@ def test_public_feed_matches_rendered_forecasts_and_publication(tmp_path, stub_d
     html = (tmp_path / "index.html").read_text()
     for row in feed["flights"][1:]:
         tile = html.split(f'id="flight-{row["date"]}-{row["flight"]}"', 1)[1].split("</article>", 1)[0]
+        if (row["date"], row["flight"]) == ("2026-12-17", "ANA1893"):
+            assert row["status"] == "cancelled"
+            assert row["score"] is None and all(v is None for v in row["model_scores"].values())
+            assert "公式発表：欠航（発表済み）" in tile
+            assert "score-value--cancelled" in tile and "<strong>" in tile
+            continue
+        assert row["status"] == "available"
         assert f'<strong>{row["score"]}</strong>' in tile
         assert row["risk"] in tile
     assert validate_site(tmp_path) == []
