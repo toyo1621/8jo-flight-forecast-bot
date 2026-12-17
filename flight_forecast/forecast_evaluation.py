@@ -10,6 +10,7 @@ from statistics import mean
 
 from google.cloud import bigquery
 
+from flight_forecast import risk_evaluation
 from flight_forecast.app_config import JST
 from flight_forecast.bigquery_schema import (
     PREDICTION_PUBLICATION_TABLE,
@@ -425,10 +426,14 @@ def _brier_summary(rows):
     }
 
 
-def _six_month_report(eligible, today):
+def _six_month_start(today):
     month = today.month - 6 if today.month > 6 else today.month + 6
     year = today.year if today.month > 6 else today.year - 1
-    start = date(year, month, min(today.day, monthrange(year, month)[1]))
+    return date(year, month, min(today.day, monthrange(year, month)[1]))
+
+
+def _six_month_report(eligible, today, history=None):
+    start = _six_month_start(today)
     rows = [row for row in eligible if start <= row["target_date"] < today]
     models = {}
     for model in sorted({row.get("model", "unknown") for row in rows}):
@@ -445,15 +450,24 @@ def _six_month_report(eligible, today):
             "snapshots": _brier_summary(snapshots),
             "morning": _brier_summary([row for _, row in morning.values()]),
         }
-    return {
+    period = {
         "start": start.isoformat(),
         "end": (today - timedelta(days=1)).isoformat(),
         "overall": _brier_summary(rows),
         "models": models,
     }
+    if history is not None:
+        timestamps = ("prediction_generated_at", "published_at", "weather_valid_at",
+                      "weather_retrieved_at", "result_recorded_at")
+        forecasts = (
+            {**row, **{k: _parse_timestamp(row.get(k)) for k in timestamps}}
+            for row in rows if row.get("model") == "jma_seamless"
+        )
+        period["risk_review"] = risk_evaluation.review(forecasts, history, start, today - timedelta(days=1))
+    return period
 
 
-def evaluate_rows(rows, generated_at=None):
+def evaluate_rows(rows, generated_at=None, history=None):
     generated_at = generated_at or datetime.now(UTC).isoformat()
     eligible, excluded = partition_evaluable_predictions(rows, population="all")
     weather_eligible, weather_excluded = partition_evaluable_predictions(
@@ -483,7 +497,7 @@ def evaluate_rows(rows, generated_at=None):
     return {
         "status": "ok" if eligible else "insufficient_data",
         "generated_at": generated_at,
-        "six_months": _six_month_report(eligible, _parse_timestamp(generated_at).astimezone(JST).date()),
+        "six_months": _six_month_report(eligible, _parse_timestamp(generated_at).astimezone(JST).date(), history),
         "evaluation_unit": "published_snapshot",
         "baseline_policy": "rolling_prior_by_target_date",
         "input_count": len(rows),
@@ -551,6 +565,10 @@ def fetch_prediction_outcomes(lookback_days=365):
           s.probability,
           s.lead_hours,
           s.factor_breakdown_json,
+          IF(s.model = 'jma_seamless', s.weather_json, NULL) AS weather_json,
+          p.published_at,
+          h.outcome_state,
+          COALESCE(h.outcome_observed_at, h.created_at) AS result_recorded_at,
           s.code_version,
           s.config_version,
           s.prediction_generated_at,
@@ -567,9 +585,10 @@ def fetch_prediction_outcomes(lookback_days=365):
           h.created_at AS outcome_observed_at
         FROM `{_collection_table_path(PREDICTION_SNAPSHOT_TABLE, config)}` s
         JOIN (
-          SELECT DISTINCT snapshot_id, publication_status
+          SELECT snapshot_id, publication_status, MIN(published_at) AS published_at
           FROM `{_collection_table_path(PREDICTION_PUBLICATION_TABLE, config)}`
           WHERE publication_status = 'published'
+          GROUP BY snapshot_id, publication_status
         ) p
           ON p.snapshot_id = s.snapshot_id
         JOIN `{table_path(config)}` h
@@ -578,6 +597,25 @@ def fetch_prediction_outcomes(lookback_days=365):
         WHERE s.forecast_target_date >= DATE_SUB(CURRENT_DATE('Asia/Tokyo'), INTERVAL {lookback_days} DAY)
     """
     return [dict(row.items()) for row in client.query(query).result()]
+
+
+def fetch_risk_history(today):
+    """Include flights with no forecast or missing weather in the outcome denominator."""
+    config = settings()
+    client = bigquery.Client(project=config["project"], location=config["location"])
+    query = f"""
+        SELECT date, flight_number, status, outcome_state, wind_direction,
+               wind_speed, wind_gusts, visibility, cloud_cover_low, precipitation
+        FROM `{table_path(config)}`
+        WHERE date >= @start_date AND date < @end_date
+          AND flight_number IN ('ANA1891', 'ANA1893', 'ANA1895')
+          AND (outcome_state = 'confirmed' OR outcome_state IS NULL)
+    """
+    job = bigquery.QueryJobConfig(query_parameters=[
+        bigquery.ScalarQueryParameter("start_date", "DATE", _six_month_start(today)),
+        bigquery.ScalarQueryParameter("end_date", "DATE", today),
+    ])
+    return [dict(row.items()) for row in client.query(query, job_config=job).result()]
 
 
 def markdown_report(report):
@@ -619,6 +657,8 @@ def markdown_report(report):
                 )
     if not period["models"]:
         lines.append("\nこの期間に評価可能な予測はありません。")
+    if "risk_review" in period:
+        lines.extend(risk_evaluation.markdown(period["risk_review"]))
     lines.extend(["", "## モデル別指標", ""])
     if not report["models"]:
         lines.append("評価可能な予測値がありません。来歴不明、算出不可、時系列条件違反を現在の精度とみなしていません。")
@@ -720,7 +760,9 @@ def main():
     parser.add_argument("--fail-on-insufficient-data", action="store_true")
     args = parser.parse_args()
     rows = fetch_prediction_outcomes(args.lookback_days)
-    report = evaluate_rows(rows)
+    generated = datetime.now(UTC)
+    history = fetch_risk_history(generated.astimezone(JST).date())
+    report = evaluate_rows(rows, generated_at=generated.isoformat(), history=history)
     markdown = markdown_report(report)
     if args.format == "json":
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
