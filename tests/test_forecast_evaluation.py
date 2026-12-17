@@ -245,3 +245,52 @@ def test_evaluation_reports_flight_lead_day_and_conditional_status_sensitivity()
     markdown = markdown_report(report)
     assert "便別・リード日別指標" in markdown
     assert "条件付運航の感度分析" in markdown
+
+
+def test_six_months_uses_completed_jst_dates_and_latest_morning_snapshot_per_flight():
+    def snapshot(day, clock, score):
+        return _row(target_date=day, generated=f"{day}T{clock}+09:00", probability=score,
+                    retrieved=f"{day}T00:00:00+09:00", valid=f"{day}T08:00:00+09:00")
+
+    rows = [
+        snapshot("2026-06-16", "06:50", 0),
+        snapshot("2026-06-17", "06:40", 50),
+        snapshot("2026-06-17", "06:55", 80),
+        snapshot("2026-06-17", "06:56", 70),
+        snapshot("2026-12-16", "07:01", 100),
+        snapshot("2026-12-16", "06:50", 30) | {"publication_status": "candidate"},
+        snapshot("2026-12-17", "06:50", 0),
+    ]
+    report = evaluate_rows(rows, generated_at="2026-12-16T23:00:00Z")
+    period = report["six_months"]
+    assert (period["start"], period["end"]) == ("2026-06-17", "2026-12-16")
+    model = period["models"]["jma_seamless"]
+    assert model["snapshots"] == period["overall"]
+    assert model["snapshots"]["count"] == 4
+    assert model["snapshots"]["day_count"] == model["snapshots"]["distinct_outcome_count"] == 2
+    assert model["snapshots"]["brier_score"] == 0.095
+    assert model["morning"]["count"] == 1
+    assert model["morning"]["brier_score"] == 0.04
+    assert "2026-06-17〜2026-12-16" in markdown_report(report)
+
+
+def test_six_months_clamps_month_end_and_reports_empty_coverage():
+    period = evaluate_rows([], generated_at="2024-08-31T06:00:00Z")["six_months"]
+    assert period["start"] == "2024-02-29"
+    assert period["overall"]["brier_score"] is None
+    assert period["overall"]["day_count"] == 0
+    assert evaluate_rows([], generated_at="2026-01-01T00:00:00Z")["six_months"]["start"] == "2025-07-01"
+
+
+def test_rolling_prior_changes_at_observation_time_without_reweighting_snapshots():
+    train = {"target_date": date(2026, 8, 20), "flight_number": "ANA1891", "outcome": 1,
+             "outcome_observed_at": "2026-08-20T08:30:00+09:00"}
+    second = dict(train, flight_number="ANA1893", outcome=0, outcome_observed_at="2026-08-20T13:30:00+09:00")
+    test = [{"target_date": date(2026, 8, 21), "outcome": 1, "probability": 80,
+             "prediction_generated_at": f"2026-08-20T{clock}:00+09:00"}
+            for clock in ("13:30", "08:30", "08:29", "09:30")]
+    fold, = rolling_time_evaluation([train, train, second, *test], min_train_dates=1)
+    assert fold["train_snapshot_count"] == 3
+    assert fold["train_count"] == 2
+    assert fold["baseline_prior_percent"] == 83.33
+    assert fold["baseline_prior_brier_score"] == 0.083333

@@ -24,12 +24,16 @@
 
 これらはサンプル数が少ない場合に不安定です。信頼区間や運航を保証する確率とは解釈しません。
 
+## 直近半年
+
+日本時間の実行日の6か月前（同じ日がない月は月末）から前日までを搭乗日で絞ります。各モデルの全予測と、当日0時〜6時55分に生成された最新の1件を便ごとに選んだ場合を分けます。朝の予測がない便は補完しません。時刻は公開完了時刻ではなく生成時刻です。実際に評価できた初日・最終日、日数、便数、予測数を併記します。モデル間で対象便や時点が異なる場合があります。
+
 ## 時系列分割
 
 週次workflowは過去日を未来日の予測に使わないローリング分割を行います。全体、モデル別、便別、リード日別に件数と指標を出し、評価可能な学習期間が不足した場合は `insufficient_data` とします。
 
 ## 運用
 
-`.github/workflows/forecast_evaluation.yml` が週次で `forecast_evaluation.md` と `forecast_evaluation.json` を生成し、GitHub Actions artifact とStep Summaryに保存します。評価対象不足で数値を捏造せず、workflowを失敗させます。
+`.github/workflows/forecast_evaluation.yml` が週次および評価コード（`flight_forecast/forecast_evaluation.py`）のmain反映時に `forecast_evaluation.md` と `forecast_evaluation.json` を生成し、GitHub Actions artifact とStep Summaryに保存します。評価対象不足で数値を捏造せず、workflowを失敗させます。
 
 改善を本番予報へ反映する場合は、同じ時系列分割で変更前後の指標、サンプル数、除外件数、便別・リード日別の差を確認してから行います。MVPでは閾値の自動最適化や統計的有意差検定までは行いません。

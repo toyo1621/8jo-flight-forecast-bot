@@ -8,9 +8,11 @@
     {% for spec in board.schedule %}
       <span><b>{{ loop.index }}便</b>{% if not board.mixed_week %}<small>{{ spec.time }} 着</small>{% endif %}</span>
     {% endfor %}
+    <span class="week-confidence-heading">天候<span>信頼度</span></span>
     <span>根拠</span>
   </div>
   {% for day in board.week %}
+    {% set grade = day.confidence.grade if day.confidence else none %}
     <details class="week-day" id="date-{{ day.date }}" data-week-day>
       <summary class="week-grid">
         <time datetime="{{ day.date }}">{{ day.date_label }}<small>（{{ day.weekday }}）</small></time>
@@ -25,10 +27,12 @@
             {%- endif %}
           </span>
         {% endfor %}
+        <span class="week-confidence confidence--{{ grade|lower if grade else 'unavailable' }}"><span class="visually-hidden">天候信頼度 </span>{% if grade %}{{ grade }}{% else %}<span aria-hidden="true">—</span><span class="visually-hidden">評価不可</span>{% endif %}</span>
         <span class="week-toggle"><span class="visually-hidden">3便の算出根拠</span><span class="week-toggle__word" aria-hidden="true">根拠</span><i aria-hidden="true"></i></span>
       </summary>
       <div class="week-evidence">
         <h4>{{ day.date_label }}（{{ day.weekday }}）の算出根拠</h4>
+        <p class="week-confidence-note">天候信頼度 <strong>{{ grade or '評価不可' }}</strong>　{% if grade %}気象モデルの予報シナリオの一致度です。評価できた便のうち、最も低い信頼度を表示します（Aが最高、Eが最低）。{% else %}判定に必要な予報データが不足しています。{% endif %}</p>
         {% if day.service_announcement %}
           <p class="week-evidence__notice"><strong>{{ day.service_announcement.label }}</strong>　{{ day.service_announcement.message }} <a href="{{ day.service_announcement.source_url }}">ANA公式で確認</a></p>
         {% endif %}

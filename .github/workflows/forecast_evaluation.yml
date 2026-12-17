@@ -1,6 +1,9 @@
 name: Evaluate published forecasts
 
 on:
+  push:
+    branches: [main]
+    paths: ["flight_forecast/forecast_evaluation.py"]
   schedule:
     - cron: "41 2 * * 1"
   workflow_dispatch:

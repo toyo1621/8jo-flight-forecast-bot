@@ -364,7 +364,7 @@ h1 {
 .forecast-week__heading > span { color: #c6dce1; font-size: .78rem; }
 .week-grid {
   display: grid;
-  grid-template-columns: minmax(6.5em, 1.2fr) repeat(3, minmax(0, 1fr)) 4rem;
+  grid-template-columns: minmax(6.5em, 1.2fr) repeat(3, minmax(0, 1fr)) 6rem 4rem;
   align-items: center;
   gap: 6px;
   padding: 0 14px;
@@ -390,6 +390,8 @@ h1 {
 .week-value--low { color: var(--amber); }
 .week-value--muted { color: #c1cbd1; }
 .week-symbol { margin-inline-end: .16em; font-size: .85em; }
+.week-confidence { color: #aae5df; font-weight: 750; }
+.week-confidence-note { margin: 0 0 12px; color: #c6dce1; font-size: .82rem; }
 .week-status { font-size: .83em; }
 .week-toggle { display: flex; justify-content: center; align-items: center; gap: 8px; }
 .week-toggle__word { color: #b4d9dd; font-size: .78rem; }
@@ -428,7 +430,8 @@ h1 {
   .forecast-tile__models { justify-content: end; }
   .forecast-tile__footer { grid-column: 1 / -1; padding-top: 1px; }
   .forecast-week { margin-top: 12px; }
-  .week-grid { grid-template-columns: minmax(4.6rem, 1.1fr) repeat(3, minmax(0, 1fr)) 1.65rem; gap: 2px; padding: 0 5px; }
+  .week-grid { grid-template-columns: minmax(4.6rem, 1.1fr) repeat(3, minmax(0, 1fr)) 2.5rem 1.65rem; gap: 2px; padding: 0 5px; }
+  .week-confidence-heading span { display: block; }
   .week-columns { min-height: 43px; font-size: .75rem; }
   .week-columns small { display: block; margin: 0; font-size: .68rem; }
   .week-day summary time { font-size: .9rem; }
@@ -438,6 +441,12 @@ h1 {
   .week-evidence__flights { grid-template-columns: minmax(0, 1fr); }
   .week-proof, .week-proof:first-child, .week-proof:last-child { padding: 9px 0 2px; border: 0; border-top: 1px solid #39515b; }
   .week-proof__link { min-height: 44px; }
+}
+
+@media (max-width: 370px) {
+  .week-grid { grid-template-columns: 3rem repeat(3, minmax(0, 1fr)) 2.25rem 1.5rem; }
+  .week-day summary time small { display: block; }
+  .week-day summary .week-value { font-size: .81rem; }
 }
 
 .error {
