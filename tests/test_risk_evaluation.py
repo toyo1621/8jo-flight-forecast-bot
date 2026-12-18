@@ -151,3 +151,46 @@ def test_mild_only_with_southerly_fallback_and_a_new_high_scored_cancellation():
     assert scores["half_southerly"]["new_non_operated_ge75"] == 1
     assert scores["half_mild_alone"]["changed"] == 0
     assert scores["half_mild"]["mean_score"] == 77
+
+
+def test_joint_trial_replays_overlap_once_and_separates_new_dates():
+    weather = dict(WEATHER, wind_direction=150, wind_speed=5, wind_gusts=8, visibility=2.5)
+    first = _row(weather_json=weather, outcome_status="欠航")
+    second = _row(weather_json=weather, forecast_target_date=date(2026, 12, 17))
+    for key in ("weather_retrieved_at", "prediction_generated_at", "published_at",
+                "weather_valid_at", "result_recorded_at"):
+        second[key] = second[key].replace("12-16", "12-17")
+    report = evaluate_rows([first, second], generated_at="2026-12-18T03:00:00Z", history=[])
+    review = report["six_months"]["risk_review"]
+    trial = review["windows"]["morning"]["trial"]
+    original = trial["through_cutoff"]
+    assert original["flights"] == original["overlap"]["flights"] == 1
+    assert original["scenarios"]["current"]["mean_score"] == 72.0
+    assert original["scenarios"]["visibility_2_to_5"]["mean_score"] == 81.0
+    assert original["scenarios"]["southerly_small_medium"]["mean_score"] == 76.0
+    combined = original["scenarios"]["visibility_southerly"]
+    assert combined["mean_score"] == 85.5
+    assert combined["brier"] == 0.731025
+    assert combined["new_non_operated_ge75"] == 1
+    assert trial["after_cutoff"]["scenarios"]["visibility_southerly"]["brier"] == 0.021025
+    assert "併用" in markdown_report(report)
+    assert "0 → 1" in markdown_report(report)
+
+
+def test_joint_trial_matches_proposed_raw_factors_at_boundaries(monkeypatch):
+    from flight_forecast import forecast_engine
+
+    monkeypatch.setattr(forecast_engine, "VISIBILITY_PROBABILITY_MULTIPLIER", 0.95)
+    monkeypatch.setattr(forecast_engine, "MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER", 0.90)
+    monkeypatch.setattr(forecast_engine, "SOUTHERLY_MULTIPLIERS", (0.975, 0.95, 0.85, 0.80))
+    for direction, speed, gust, visibility in product(
+        [45, 119, 120, 190, 191, 240, 241], [3.9, 4, 6.5, 9], [8, 15, 20], [None, 1.99, 2, 3, 4.99, 5]
+    ):
+        weather = dict(WEATHER, wind_direction=direction, wind_speed=speed, wind_gusts=gust, visibility=visibility)
+        row = _row(weather_json=weather, target_date=DAY, outcome=1)
+        result = risk._replay(row)
+        actual = predict_flight_probability(**weather, history=[dict(weather, status="運航")] * 5)
+        expected = min(97, round(100 * actual["weather_factor"], 1))
+        assert result["scores"]["visibility_southerly"] == expected
+        if direction == 45 and visibility in (None, 1.99, 5):
+            assert result["scores"]["current"] == expected
