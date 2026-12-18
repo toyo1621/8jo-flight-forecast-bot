@@ -659,6 +659,7 @@ def markdown_report(report):
         lines.append("\nこの期間に評価可能な予測はありません。")
     if "risk_review" in period:
         lines.extend(risk_evaluation.markdown(period["risk_review"]))
+        lines.extend(risk_evaluation.trial_markdown(period["risk_review"]))
     lines.extend(["", "## モデル別指標", ""])
     if not report["models"]:
         lines.append("評価可能な予測値がありません。来歴不明、算出不可、時系列条件違反を現在の精度とみなしていません。")

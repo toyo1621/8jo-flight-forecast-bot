@@ -2,7 +2,7 @@
 import json
 import math
 from collections import Counter, defaultdict
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from statistics import fmean
 
 from flight_forecast import app_config as cfg
@@ -17,6 +17,10 @@ from flight_forecast.history_selection import valid_number, valid_wind
 DIRECTIONAL = ("southerly", "northeast_gust")
 WET = ("visibility", "low_cloud", "precipitation")
 FACTORS = (*DIRECTIONAL, "wind", "gust", *WET)
+# Last target date in the analysis that motivated this trial. Keep the
+# proposed raw multipliers fixed, even if the production settings change.
+TRIAL_CUTOFF = date(2026, 12, 16)
+TRIAL_SCENARIOS = ("current", "visibility_2_to_5", "southerly_small_medium", "visibility_southerly")
 # Ordered least to most severe. Use the production configuration, not the
 # historical effective products (which may already include a second penalty).
 BANDS = {
@@ -128,6 +132,20 @@ def _replay(row):
         "no_weather": score({}),
         "strongest_wet": score(terms, strongest_wet=True),
     }
+    visibility, south = {}, {}
+    if "visibility_1" in groups:
+        visibility["visibility"] = 0.95
+    elif "visibility_2" in groups:
+        visibility["visibility"] = 0.90
+    if "southerly_1" in groups:
+        south["southerly"] = 0.975
+    elif "southerly_2" in groups:
+        south["southerly"] = 0.95
+    if visibility and south:
+        groups.add("trial_overlap")
+    scores["visibility_2_to_5"] = score(terms | visibility)
+    scores["southerly_small_medium"] = score(terms | south)
+    scores["visibility_southerly"] = score(terms | visibility | south)
     for name in FACTORS:
         # Recombine from scratch: removing a directional penalty can restore
         # ordinary wind, and can change which of wind and gust is secondary.
@@ -227,11 +245,23 @@ def _metrics(rows, name):
     }
 
 
-def _comparison(rows):
+def _comparison(rows, scenarios=None):
     return {
         **_counts(rows),
         "always_operated_brier": _mean([1 - r["outcome"] for r in rows]),
-        "scenarios": {name: _metrics(rows, name) for name in rows[0]["scores"]} if rows else {},
+        "scenarios": {name: _metrics(rows, name) for name in (scenarios or rows[0]["scores"])} if rows else {},
+    }
+
+
+def _trial_summary(rows):
+    overlap = [r for r in rows if "trial_overlap" in r["groups"]]
+    return {
+        **_comparison(rows, TRIAL_SCENARIOS),
+        "overlap": _comparison(overlap, TRIAL_SCENARIOS),
+        "by_flight": {
+            f: _comparison([r for r in rows if r["flight"] == f], TRIAL_SCENARIOS)
+            for f in FLIGHT_DISPLAY_NAMES
+        },
     }
 
 
@@ -251,6 +281,10 @@ def _window_summary(candidates, end):
         groups[name] = {**_counts(items), **{key: _metrics(items, key) for key in scenarios}}
     return {
         **_comparison(rows),
+        "trial": {
+            "through_cutoff": _trial_summary([r for r in rows if r["date"] <= TRIAL_CUTOFF]),
+            "after_cutoff": _trial_summary([r for r in rows if r["date"] > TRIAL_CUTOFF]),
+        },
         "missing_inputs": len(candidates) - len(rows),
         "first_date": min(r["date"] for r in rows).isoformat() if rows else None,
         "last_date": max(r["date"] for r in rows).isoformat() if rows else None,
@@ -294,10 +328,38 @@ def review(eligible, history, start, end):
                     slot[key] = (order, row)
     return {
         "config_version": cfg.FORECAST_CONFIG_VERSION,
+        "trial_cutoff": TRIAL_CUTOFF.isoformat(),
         "history": history_summary(history, start, end),
         "windows": {name: _window_summary([item[1] for item in slot.values()], end)
                     for name, slot in selected.items()},
     }
+
+
+def trial_markdown(risk):
+    lines = [
+        "", "### 視程2km以上5km未満と南風小・中の組み合わせ（JMA）", "",
+        "視程は3〜5km未満で0.95、2〜3km未満で0.90、南風は小0.975、中0.95として各便で再計算します。",
+        "直近半年のうち、案の検討に使った" + risk["trial_cutoff"] + "までと、その後を分けます。",
+        "末尾の2列は現行試算から併用案への件数の変化です。", "",
+        "| 期間 | 時点 | 便数 | 両条件該当 | 現行 | 視程のみ | 南風のみ | 併用 | 75点以上で欠航等 | 60点未満で運航 |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for period, title in [("through_cutoff", "検討期間"), ("after_cutoff", "追加分")]:
+        for name, label in WINDOWS:
+            sample = risk["windows"][name]["trial"][period]
+            metrics = sample["scenarios"]
+            if not metrics:
+                continue
+            current, combined = metrics["current"], metrics["visibility_southerly"]
+            values = [title, label, str(sample["flights"]), str(sample["overlap"]["flights"])]
+            values.extend(str(metrics[k]["brier"]) for k in TRIAL_SCENARIOS)
+            values.extend(f"{current[k]} → {combined[k]}" for k in ("non_operated_ge75", "operated_lt60"))
+            lines.append("| " + " | ".join(values) + " |")
+    return lines
+
+
+WINDOWS = (("three_days_before", "3日前6時55分"), ("evening_before", "前日22時"),
+           ("morning", "当日6時55分"), ("before_flight", "予報対象の90分前"))
 
 
 def markdown(risk):
@@ -311,8 +373,7 @@ def markdown(risk):
         "| 時点（日本時間） | 便数 | 欠航等 | 当時の公開値 | 現行係数の試算 | 軽い減点を半減 | 気象減点なし |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
-    for name, label in [("three_days_before", "3日前6時55分"), ("evening_before", "前日22時"), ("morning", "当日6時55分"),
-                        ("before_flight", "予報対象の90分前")]:
+    for name, label in WINDOWS:
         window = risk["windows"][name]
         metrics = window["scenarios"]
         if metrics:
