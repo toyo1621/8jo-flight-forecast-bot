@@ -1,3 +1,4 @@
+import logging
 import math
 from datetime import datetime
 
@@ -91,6 +92,18 @@ def parse_deterministic_response(payload):
         for key in required
     ):
         raise ValueError("気象データの構造が正しくありません。")
+
+    # Open-Meteo may return a negative hourly total (e.g. -0.02 mm).
+    # Keep that reading missing to distinguish it from a dry hour.
+    precipitation = hourly["precipitation"].copy()
+    missing = 0
+    for index, value in enumerate(precipitation):
+        if isinstance(value, (int, float)) and math.isfinite(value) and value < 0:
+            precipitation[index] = None
+            missing += 1
+    if missing:
+        logging.getLogger(__name__).warning("Negative precipitation marked missing for %d hour(s)", missing)
+        hourly = {**hourly, "precipitation": precipitation}
 
     weather_by_time = {}
     for index, timestamp in enumerate(times):

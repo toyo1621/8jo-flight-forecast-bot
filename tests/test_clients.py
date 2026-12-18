@@ -67,6 +67,42 @@ def test_open_meteo_deterministic_parser_keeps_optional_missing_fields_explicit(
     assert parsed["2026-08-25T08:00"]["wind_gusts"] is None
 
 
+def test_negative_precipitation_only_marks_the_affected_reading_missing(caplog):
+    times = ["2026-12-23T17:00", "2026-12-23T22:00", "2026-12-24T03:00", "2026-12-24T08:00"]
+    hourly = {
+        "time": times,
+        "wind_speed_10m": [4, 5, 6, 7],
+        "wind_direction_10m": [180] * 4,
+        "cloud_cover_low": [20] * 4,
+        "precipitation": [0.0, -0.02, -1, 1.5],
+        "visibility": [12000.0] * 4,
+    }
+    parsed = parse_deterministic_response({"hourly": hourly})
+    assert list(parsed) == times
+    assert [parsed[t]["precipitation"] for t in times] == [0.0, None, None, 1.5]
+    assert parsed[times[1]]["wind_speed"] == 5
+    assert parsed[times[1]]["visibility"] == 12.0
+    assert hourly["precipitation"] == [0.0, -0.02, -1, 1.5]
+    assert "Negative precipitation marked missing for 2 hour(s)" in caplog.text
+
+    hourly["wind_speed_10m"][1] = -0.01
+    with pytest.raises(ValueError, match="wind_speed_10m"):
+        parse_deterministic_response({"hourly": hourly})
+
+
+@pytest.mark.parametrize("value", [True, float("-inf"), float("nan"), "invalid"])
+def test_invalid_precipitation_type_or_nonfinite_value_still_rejected(value):
+    hourly = {
+        "time": ["2026-12-23T22:00"],
+        "wind_speed_10m": [4],
+        "wind_direction_10m": [180],
+        "cloud_cover_low": [20],
+        "precipitation": [value],
+    }
+    with pytest.raises(ValueError, match="precipitation"):
+        parse_deterministic_response({"hourly": hourly})
+
+
 def test_open_meteo_parser_rejects_duplicate_times_and_invalid_numbers():
     payload = {
         "hourly": {
