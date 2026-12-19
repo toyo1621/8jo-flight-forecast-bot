@@ -16,6 +16,8 @@ from flight_forecast.app_config import (
     MODERATE_WIND_PROBABILITY_MULTIPLIER,
     MODERATE_WIND_RISK_MS,
     NORTHEAST_GUST_MULTIPLIERS,
+    OVERLAP_MILD_VISIBILITY_MULTIPLIER,
+    OVERLAP_SOUTHERLY_MULTIPLIERS,
     PRECIPITATION_PROBABILITY_MULTIPLIER,
     PRECIPITATION_RISK_MM,
     SECONDARY_WIND_PENALTY_WEIGHT,
@@ -39,6 +41,7 @@ from flight_forecast.app_config import (
     WIND_RISK_MS,
     directional_wind_level,
     is_northeast_gust,
+    southerly_visibility_overlap,
 )
 from flight_forecast.bigquery_storage import fetch_detailed_history
 from flight_forecast.flight_metadata import OPERATED_STATUSES
@@ -193,12 +196,15 @@ def predict_flight_probability(
     alert_required = False
     wind_factors = {}
 
+    overlap = False
     level = directional_wind_level(wind_speed)
     if level is not None:
         if SOUTHERLY_WIND_MIN_DEGREES <= wind_direction <= SOUTHERLY_WIND_MAX_DEGREES:
             if wind_direction <= SOUTHERLY_UPGRADE_MAX_DEGREES:
                 level += 1
-            wind_factors["southerly"] = SOUTHERLY_MULTIPLIERS[level]
+            overlap = southerly_visibility_overlap(visibility, level)
+            multipliers = OVERLAP_SOUTHERLY_MULTIPLIERS if overlap else SOUTHERLY_MULTIPLIERS
+            wind_factors["southerly"] = multipliers[level]
             warnings.append(f"南風リスク{('小', '中', '大', '特大')[level]}")
             alert_required = True
         elif is_northeast_gust(wind_direction, wind_gusts):
@@ -216,7 +222,7 @@ def predict_flight_probability(
             factor = MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER
             label = "中"
         else:
-            factor = VISIBILITY_PROBABILITY_MULTIPLIER
+            factor = OVERLAP_MILD_VISIBILITY_MULTIPLIER if overlap else VISIBILITY_PROBABILITY_MULTIPLIER
             label = "小"
         prob *= factor
         weather_factor *= factor

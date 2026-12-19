@@ -10,7 +10,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-15-northeast-gust-tiers"
+FORECAST_CONFIG_VERSION = "2026-12-19-visibility-southerly"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -52,7 +52,7 @@ TYPHOON_NUMERIC_ADJUSTMENT_ENABLED = os.getenv(
 ).lower() in {"1", "true", "yes", "on"}
 
 VISIBILITY_RISK_KM = 5.0
-VISIBILITY_PROBABILITY_MULTIPLIER = 0.9
+VISIBILITY_PROBABILITY_MULTIPLIER = 0.95
 MODERATE_VISIBILITY_RISK_KM = 3.0
 MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER = 0.8
 SEVERE_VISIBILITY_RISK_KM = 2.0
@@ -87,7 +87,9 @@ NORTHEAST_GUST_MULTIPLIERS = (0.96, 0.92, 0.86)
 SOUTHERLY_WIND_MIN_DEGREES = 120.0
 SOUTHERLY_WIND_MAX_DEGREES = 240.0
 SOUTHERLY_UPGRADE_MAX_DEGREES = 190.0
-SOUTHERLY_MULTIPLIERS = (0.95, 0.9, 0.85, 0.8)
+SOUTHERLY_MULTIPLIERS = (0.975, 0.95, 0.85, 0.8)
+OVERLAP_SOUTHERLY_MULTIPLIERS = (0.95, 0.90)
+OVERLAP_MILD_VISIBILITY_MULTIPLIER = 0.90
 SECONDARY_WIND_PENALTY_WEIGHT = 0.5
 
 INITIAL_MATCH_ANGLE_DEGREES = 30.0
@@ -120,6 +122,15 @@ def directional_wind_level(wind_speed):
     if wind_speed < DIRECTIONAL_WIND_HIGH_MS:
         return 1
     return 2
+
+
+def southerly_visibility_overlap(visibility, southerly_level):
+    """Use the direction-adjusted small/medium tier, before combining wind and gust."""
+    return (
+        southerly_level in (0, 1)
+        and visibility is not None
+        and SEVERE_VISIBILITY_RISK_KM <= visibility < VISIBILITY_RISK_KM
+    )
 
 
 def is_northeast_gust(wind_direction, wind_gusts):

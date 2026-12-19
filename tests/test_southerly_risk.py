@@ -7,12 +7,12 @@ from flight_forecast.forecast_engine import predict_flight_probability
 
 @pytest.mark.parametrize("direction,speed,label,factor", [
     (119.99, 9, None, .95), (120, 3.99, None, 1),
-    (120, 4, "中", .9), (190, 4, "中", .9),
-    (190.01, 4, "小", .95), (240, 4, "小", .95),
-    (240.01, 9, None, .95), (185, 6.02, "中", .9),
-    (185, 6.49, "中", .9), (185, 6.5, "大", .85),
+    (120, 4, "中", .95), (190, 4, "中", .95),
+    (190.01, 4, "小", .975), (240, 4, "小", .975),
+    (240.01, 9, None, .95), (185, 6.02, "中", .95),
+    (185, 6.49, "中", .95), (185, 6.5, "大", .85),
     (185, 8.99, "大", .85), (185, 9, "特大", .8),
-    (210, 6.5, "中", .9), (210, 9, "大", .85),
+    (210, 6.5, "中", .95), (210, 9, "大", .85),
 ])
 def test_southerly_boundaries(direction, speed, label, factor):
     result = predict_flight_probability(direction, speed, 5, 20, 15,
