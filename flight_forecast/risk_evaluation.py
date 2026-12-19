@@ -20,7 +20,7 @@ FACTORS = (*DIRECTIONAL, "wind", "gust", *WET)
 # Last target date in the analysis that motivated this trial. Keep the
 # proposed raw multipliers fixed, even if the production settings change.
 TRIAL_CUTOFF = date(2026, 12, 16)
-TRIAL_SCENARIOS = ("current", "visibility_2_to_5", "southerly_small_medium", "visibility_southerly")
+TRIAL_SCENARIOS = ("previous", "visibility_2_to_5", "southerly_small_medium", "visibility_southerly", "current")
 # Ordered least to most severe. Use the production configuration, not the
 # historical effective products (which may already include a second penalty).
 BANDS = {
@@ -83,7 +83,12 @@ def _terms(weather):
                 groups.add(f"northeast_gust_{level + 1}")
         elif level is not None and cfg.SOUTHERLY_WIND_MIN_DEGREES <= direction <= cfg.SOUTHERLY_WIND_MAX_DEGREES:
             level += int(direction <= cfg.SOUTHERLY_UPGRADE_MAX_DEGREES)
-            factors["southerly"] = cfg.SOUTHERLY_MULTIPLIERS[level]
+            if "visibility" in factors and cfg.southerly_visibility_overlap(weather["visibility"], level):
+                factors["southerly"] = cfg.OVERLAP_SOUTHERLY_MULTIPLIERS[level]
+                if "visibility_1" in groups:
+                    factors["visibility"] = cfg.OVERLAP_MILD_VISIBILITY_MULTIPLIER
+            else:
+                factors["southerly"] = cfg.SOUTHERLY_MULTIPLIERS[level]
             groups.add(f"southerly_{level + 1}")
     groups.update(factors)
     if len(set(WET).intersection(factors)) >= 2:
@@ -94,9 +99,10 @@ def _terms(weather):
 def _multiplier(terms, strongest_wet=False):
     mean_wind = min(terms.get(name, 1.0) for name in (*DIRECTIONAL, "wind"))
     primary, secondary = sorted((mean_wind, terms.get("gust", 1.0)))
-    wind = primary * round(1 - (1 - secondary) * cfg.SECONDARY_WIND_PENALTY_WEIGHT, 6)
-    wet = [terms.get(name, 1.0) for name in WET]
-    return wind * (min(wet) if strongest_wet else math.prod(wet))
+    secondary = round(1 - (1 - secondary) * cfg.SECONDARY_WIND_PENALTY_WEIGHT, 6)
+    # Match forecast_engine's multiplication order at six-decimal rounding ties.
+    wet = [terms.get(name, 1.0) for name in ("visibility", "precipitation", "low_cloud")]
+    return (min(wet) if strongest_wet else math.prod(wet)) * primary * secondary
 
 
 def _object(value):
@@ -132,20 +138,27 @@ def _replay(row):
         "no_weather": score({}),
         "strongest_wet": score(terms, strongest_wet=True),
     }
+    # Keep the original experiment anchored to the pre-2026-12-19 coefficients.
+    previous = terms.copy()
     visibility, south = {}, {}
     if "visibility_1" in groups:
+        previous["visibility"] = 0.90
         visibility["visibility"] = 0.95
     elif "visibility_2" in groups:
+        previous["visibility"] = 0.80
         visibility["visibility"] = 0.90
     if "southerly_1" in groups:
+        previous["southerly"] = 0.95
         south["southerly"] = 0.975
     elif "southerly_2" in groups:
+        previous["southerly"] = 0.90
         south["southerly"] = 0.95
     if visibility and south:
         groups.add("trial_overlap")
-    scores["visibility_2_to_5"] = score(terms | visibility)
-    scores["southerly_small_medium"] = score(terms | south)
-    scores["visibility_southerly"] = score(terms | visibility | south)
+    scores["previous"] = score(previous)
+    scores["visibility_2_to_5"] = score(previous | visibility)
+    scores["southerly_small_medium"] = score(previous | south)
+    scores["visibility_southerly"] = score(previous | visibility | south)
     for name in FACTORS:
         # Recombine from scratch: removing a directional penalty can restore
         # ordinary wind, and can change which of wind and gust is secondary.
@@ -338,11 +351,12 @@ def review(eligible, history, start, end):
 def trial_markdown(risk):
     lines = [
         "", "### 視程2km以上5km未満と南風小・中の組み合わせ（JMA）", "",
-        "視程は3〜5km未満で0.95、2〜3km未満で0.90、南風は小0.975、中0.95として各便で再計算します。",
+        "旧版からの試算は視程3〜5km未満で0.95、2〜3km未満で0.90、南風は小0.975、中0.95です。",
+        "現行では視程2〜3km未満を0.80とし、視程2〜5km未満と南風小・中が重なれば両方の旧係数を使います。",
         "直近半年のうち、案の検討に使った" + risk["trial_cutoff"] + "までと、その後を分けます。",
-        "末尾の2列は現行試算から併用案への件数の変化です。", "",
-        "| 期間 | 時点 | 便数 | 両条件該当 | 現行 | 視程のみ | 南風のみ | 併用 | 75点以上で欠航等 | 60点未満で運航 |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "末尾の2列は旧版から現行への件数の変化です。", "",
+        "| 期間 | 時点 | 便数 | 両条件該当 | 旧版 | 視程のみ | 南風のみ | 一律併用 | 現行 | 75点以上で欠航等 | 60点未満で運航 |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for period, title in [("through_cutoff", "検討期間"), ("after_cutoff", "追加分")]:
         for name, label in WINDOWS:
@@ -350,10 +364,10 @@ def trial_markdown(risk):
             metrics = sample["scenarios"]
             if not metrics:
                 continue
-            current, combined = metrics["current"], metrics["visibility_southerly"]
+            previous, current = metrics["previous"], metrics["current"]
             values = [title, label, str(sample["flights"]), str(sample["overlap"]["flights"])]
             values.extend(str(metrics[k]["brier"]) for k in TRIAL_SCENARIOS)
-            values.extend(f"{current[k]} → {combined[k]}" for k in ("non_operated_ge75", "operated_lt60"))
+            values.extend(f"{previous[k]} → {current[k]}" for k in ("non_operated_ge75", "operated_lt60"))
             lines.append("| " + " | ".join(values) + " |")
     return lines
 

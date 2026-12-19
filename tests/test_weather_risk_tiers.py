@@ -110,7 +110,7 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
     "direction,speed,gust,factors,combined",
     [
         (150, 10, 16, {"southerly": 0.80, "gust": 0.9625}, 0.77),
-        (210, 5, 21, {"gust": 0.80, "southerly": 0.975}, 0.78),
+        (210, 5, 21, {"gust": 0.80, "southerly": 0.9875}, 0.79),
         (90, 6.5, 20, {"gust": 0.80, "wind": 0.975}, 0.78),
         (150, 10, 21, {"southerly": 0.80, "gust": 0.90}, 0.72),
         (90, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
@@ -132,13 +132,16 @@ def test_mean_wind_and_gust_combine_without_counting_southerly_and_wind_twice(
 
 
 @pytest.mark.parametrize("speed", [3.99, 4, 6.49, 6.5, 8.99, 9, 9.99, 10, 15])
-def test_northeast_severe_gust_penalty_stays_below_southerly(speed):
+def test_directional_penalties_with_severe_gusts_and_clear_visibility(speed):
     def factor(direction):
         rows = [{**row, "wind_direction": direction} for row in history(speed, 20)]
         return predict_flight_probability(direction, speed, 20, 20, 15, history=rows)["weather_factor"]
 
     if speed < 4:
         assert factor(45) == factor(90) == factor(210) == 0.80
+    elif speed < 9:
+        # At 210° the new small/medium tier matches the ordinary wind factor.
+        assert factor(180) < factor(45) < factor(210) == factor(90)
     else:
         assert factor(180) < factor(210) < factor(45) < factor(90)
 

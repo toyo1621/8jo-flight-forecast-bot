@@ -142,15 +142,16 @@ def test_mild_only_with_southerly_fallback_and_a_new_high_scored_cancellation():
     weather = dict(WEATHER, wind_direction=150, wind_speed=5, wind_gusts=8,
                    visibility=6, cloud_cover_low=85)
     review = _review([_row(weather_json=weather, outcome_status="欠航",
-                           factor_breakdown_json={"base_probability": 90})])
+                           factor_breakdown_json={"base_probability": 87})])
     morning = review["windows"]["morning"]
     scores = morning["scenarios"]
     assert morning["groups"]["southerly_2"]["flights"] == 1
-    assert scores["current"]["mean_score"] == 72.9
-    assert scores["omit_southerly"]["mean_score"] == 79
+    assert scores["previous"]["mean_score"] == 70.5
+    assert scores["current"]["mean_score"] == 74.4
+    assert scores["omit_southerly"]["mean_score"] == 76.3
     assert scores["half_southerly"]["new_non_operated_ge75"] == 1
     assert scores["half_mild_alone"]["changed"] == 0
-    assert scores["half_mild"]["mean_score"] == 77
+    assert scores["half_mild"]["mean_score"] == 78.5
 
 
 def test_joint_trial_replays_overlap_once_and_separates_new_dates():
@@ -174,12 +175,15 @@ def test_joint_trial_replays_overlap_once_and_separates_new_dates():
     assert combined["new_non_operated_ge75"] == 1
     assert trial["after_cutoff"]["scenarios"]["visibility_southerly"]["brier"] == 0.021025
     assert "併用" in markdown_report(report)
-    assert "0 → 1" in markdown_report(report)
+    assert original["scenarios"]["previous"]["mean_score"] == 72
+    assert "| 0 → 0 | 0 → 0 |" in markdown_report(report)
 
 
 def test_joint_trial_matches_proposed_raw_factors_at_boundaries(monkeypatch):
     from flight_forecast import forecast_engine
 
+    # Compare the original, unconditional trial with an engine configured for that trial.
+    monkeypatch.setattr(forecast_engine, "southerly_visibility_overlap", lambda *_: False)
     monkeypatch.setattr(forecast_engine, "VISIBILITY_PROBABILITY_MULTIPLIER", 0.95)
     monkeypatch.setattr(forecast_engine, "MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER", 0.90)
     monkeypatch.setattr(forecast_engine, "SOUTHERLY_MULTIPLIERS", (0.975, 0.95, 0.85, 0.80))
@@ -194,3 +198,30 @@ def test_joint_trial_matches_proposed_raw_factors_at_boundaries(monkeypatch):
         assert result["scores"]["visibility_southerly"] == expected
         if direction == 45 and visibility in (None, 1.99, 5):
             assert result["scores"]["current"] == expected
+
+
+def test_current_matches_selected_trial_across_visibility_and_southerly_boundaries():
+    for direction, speed, gust, vis in product(
+        [45, 119, 120, 190, 191, 240, 241], [3.99, 4, 6.5, 9], [9, 15, 20], [None, 1.99, 2, 2.99, 3, 4.99, 5]
+    ):
+        weather = dict(WEATHER, wind_direction=direction, wind_speed=speed, wind_gusts=gust, visibility=vis)
+        replay = risk._replay(_row(weather_json=weather, target_date=DAY, outcome=1))
+        scores = replay["scores"]
+        if "trial_overlap" in replay["groups"] or vis in (2, 2.99):
+            expected = scores["previous"]
+        elif vis in (3, 4.99):
+            expected = scores["visibility_2_to_5"]
+        else:
+            expected = scores["southerly_small_medium"]
+        assert scores["current"] == expected
+        _check_engine(weather)
+
+
+def test_trial_reports_previous_to_current_threshold_changes():
+    weather = dict(WEATHER, wind_direction=150, wind_speed=5, wind_gusts=8, visibility=6, cloud_cover_low=85)
+    risk_report = _review([_row(weather_json=weather, outcome_status="欠航",
+                                factor_breakdown_json={"base_probability": 90})])
+    scores = risk_report["windows"]["morning"]["scenarios"]
+    assert scores["previous"]["mean_score"] == scores["visibility_2_to_5"]["mean_score"] == 72.9
+    assert scores["current"]["mean_score"] == scores["southerly_small_medium"]["mean_score"] == 77
+    assert "0 → 1" in "\n".join(risk.trial_markdown(risk_report))

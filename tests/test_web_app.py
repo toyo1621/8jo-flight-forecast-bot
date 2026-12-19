@@ -757,7 +757,7 @@ def test_forecast_domain_functions_accept_injected_history_without_bigquery():
         )
 
     assert result["calculation_status"] == "available"
-    assert result["probability"] == 90.0
+    assert result["probability"] == 95.0
 
 
 def test_similar_flight_search_accepts_injected_history_without_bigquery():
@@ -864,8 +864,8 @@ def test_probability_history_uses_all_flight_numbers():
         first = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, flight_number="ANA1891")
         second = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, flight_number="ANA1893")
 
-    assert first["probability"] == 27.0
-    assert second["probability"] == 27.0
+    assert first["probability"] == 28.5
+    assert second["probability"] == 28.5
     assert first["history_flight_number"] == "all_flights"
     assert first["history_fingerprint"] == second["history_fingerprint"]
 
@@ -892,12 +892,12 @@ def test_visibility_low_cloud_and_gust_adjustments_are_tiered():
         severe_gust = predict_flight_probability(210.0, 5.0, 20.3, 20.0, 15.0,
             history=[{**r, "wind_gusts": 20.3} for r in history])
 
-    assert extreme_visibility["probability"] == 57.0
-    assert severe_visibility["probability"] == 66.5
+    assert extreme_visibility["probability"] == 58.5
+    assert severe_visibility["probability"] == 68.2
     assert moderate_visibility["probability"] == 85.5
-    assert clear_visibility["probability"] == 95.0
-    assert severe_low_cloud["probability"] == 71.2
-    assert severe_gust["probability"] == 78.0
+    assert clear_visibility["probability"] == 97.0
+    assert severe_low_cloud["probability"] == 73.1
+    assert severe_gust["probability"] == 79.0
 
 
 def test_adjusted_visibility_factor_keeps_heavy_rain_and_gust_penalties():
@@ -928,8 +928,8 @@ def test_light_rain_compounds_with_southerly_wind_risk():
         dry = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, precipitation=1.49)
         rainy = predict_flight_probability(180.0, 5.0, 8.0, 20.0, 15.0, precipitation=2.0)
 
-    assert dry["probability"] == 90.0
-    assert rainy["probability"] == 81.0
+    assert dry["probability"] == 95.0
+    assert rainy["probability"] == 85.5
     assert "降水注意弱" in rainy["warning_msg"]
 
 
@@ -959,7 +959,7 @@ def test_september_eighth_final_flight_southerly_warning():
     with patch("flight_forecast.forecast_engine.load_history", return_value=[{"status": "通常", "wind_direction": 185.0, "wind_speed": 6.02, "wind_gusts": 10.0}] * 5):
         result = predict_flight_probability(185.0, 6.02, 13.0, 30.0, 13.0)
     assert "南風リスク中" in result["warning_msg"]
-    assert result["weather_factor"] == 0.88875
+    assert result["weather_factor"] == 0.938125
     assert result["alert_required"] is True
 
 
