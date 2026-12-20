@@ -49,7 +49,7 @@ def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high
 
 
-def _sites(client, url, locations, times, *, optional=False, **query):
+def _sites(client, url, locations, times, **query):
     params = {
         "latitude": ",".join(str(lat) for lat, _ in locations),
         "longitude": ",".join(str(lon) for _, lon in locations),
@@ -57,13 +57,8 @@ def _sites(client, url, locations, times, *, optional=False, **query):
         "forecast_days": 12,
         "timezone": "Asia/Tokyo",
     }
-    # The connect timeout includes the TLS handshake. The two required feeds
-    # use the publisher's bounded retries. Optional details get one attempt.
-    if optional:
-        response = client.get(url, params=params, timeout=(5, 6))
-        response.raise_for_status()
-    else:
-        response = request_with_retries(client.get, url, params, timeout=(8, 10))
+    # The connection timeout covers TLS handshakes on GitHub-hosted runners.
+    response = request_with_retries(client.get, url, params, timeout=(8, 10))
     payload = response.json()
     sites = [payload] if isinstance(payload, dict) else payload
     if not isinstance(sites, list) or len(sites) != len(locations):
@@ -177,7 +172,14 @@ def fetch_ferry_weather(
     today: date, *, session=None, allow_partial=False
 ) -> list[dict]:
     """Return JST arrival dates today+1 through today+11. Lead counts days to departure."""
-    client = session if session is not None else requests
+    if session is not None:
+        return _fetch(today, session, allow_partial)
+    # Reuse the marine connection for both wave models within this build.
+    with requests.Session() as client:
+        return _fetch(today, client, allow_partial)
+
+
+def _fetch(today, client, allow_partial):
     start = datetime.combine(today, time.min)
     times = [
         (start + timedelta(hours=i)).isoformat(timespec="minutes")
@@ -206,15 +208,15 @@ def fetch_ferry_weather(
             MARINE,
             OFFSHORE[:3],
             times,
-            optional=True,
             cell_selection="sea",
             models="meteofrance_wave,meteofrance_currents",
             hourly=",".join(k for k, _ in EXTRAS.values()),
             wind_speed_unit="ms",
         )
-    except (requests.RequestException, ValueError):
+    except (requests.RequestException, ValueError) as exc:
         logging.getLogger(__name__).warning(
-            "風浪・うねり・海流の参考予報を取得できませんでした。"
+            "風浪・うねり・海流の参考予報を取得できませんでした (%s)。",
+            type(exc).__name__,
         )
         extras = [None] * 3
     trips = []

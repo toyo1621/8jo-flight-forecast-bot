@@ -125,12 +125,17 @@ def test_arrival_hours_and_scores_use_only_original_points(forecasts):
     )
 
 
-def test_same_hour_pressure_fallback_and_unavailable_marine_extras(forecasts):
+def test_same_hour_pressure_fallback_and_unavailable_marine_extras(
+    forecasts, monkeypatch
+):
+    monkeypatch.setattr("flight_forecast.clients.http.time.sleep", lambda _: None)
     waves, air, _ = forecasts
     air["hourly"]["pressure_msl_jma_gsm"][24 * 10 + 9] = None
     air["hourly"]["pressure_msl_ecmwf_ifs025"][24 * 10 + 9] = 1024
     waves[0]["hourly"]["wave_direction"][24 + 9] = None
-    trips = fetch_ferry_weather(TODAY, session=_session(waves, air, requests.Timeout()))
+    trips = fetch_ferry_weather(
+        TODAY, session=_session(waves, air, *[requests.Timeout() for _ in range(3)])
+    )
     assert trips[9]["air_source"] == "ECMWF IFS"
     assert trips[9]["hachijo_msl_hpa"] == 1024
     assert trips[0]["points"][2]["ec_d"] is None
@@ -168,17 +173,18 @@ def test_one_missing_crossing_does_not_hide_other_arrivals(forecasts):
     assert trips[-1]["route"] == []
 
 
-@pytest.mark.parametrize("phase", ["waves", "pressure"])
+@pytest.mark.parametrize("phase", ["waves", "pressure", "extras"])
 def test_temporary_handshake_timeout_recovers_without_restarting_other_feeds(
     forecasts, phase, monkeypatch
 ):
     monkeypatch.setattr("flight_forecast.clients.http.time.sleep", lambda _: None)
     responses = list(forecasts)
-    where = 0 if phase == "waves" else 1
+    where = ["waves", "pressure", "extras"].index(phase)
     responses.insert(where, requests.ReadTimeout("TLS handshake timed out"))
     client = _session(*responses)
     trips = fetch_ferry_weather(TODAY, session=client, allow_partial=True)
     assert len(trips) == 11 and all(t["route"] for t in trips)
+    assert trips[0]["points"][0]["u"] == 0.75
     calls = client.get.call_args_list
     assert len(calls) == 4 and calls[where] == calls[where + 1]
     assert calls[where].kwargs["timeout"] == (8, 10)
@@ -192,3 +198,17 @@ def test_persistent_weather_timeout_stops_after_three_attempts(forecasts, monkey
         fetch_ferry_weather(TODAY, session=client, allow_partial=True)
     assert delays == [1, 2]
     assert client.get.call_count == 4
+
+
+def test_connection_is_shared_and_closed_after_build(forecasts, monkeypatch):
+    session = _session(*forecasts)
+    context = Mock()
+    context.__enter__ = Mock(return_value=session)
+    context.__exit__ = Mock(return_value=False)
+    create = Mock(return_value=context)
+    monkeypatch.setattr(requests, "Session", create)
+    trips = fetch_ferry_weather(TODAY)
+    assert trips[0]["points"][0]["u"] == 0.75
+    assert session.get.call_count == 3
+    create.assert_called_once_with()
+    context.__exit__.assert_called_once()
