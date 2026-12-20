@@ -225,3 +225,60 @@ html:has(#ferry-dialog[open]){overflow:hidden}
  #ferry-app .week-value{font-size:.8rem}
  #ferry-app .forecast-board__header h2{font-size:.85rem}
 }
+
+/* The previous evening's sailing remains visible throughout its arrival day. */
+#ferry-app .ferry-today{margin:0 0 16px;border:1px solid #304d5e;border-radius:8px;background:#10242f;font-size:.92rem}
+#ferry-app .ferry-today--cancelled{background:#292724;border-color:#6f5837}
+#ferry-app .ferry-today--cancelled strong{color:#ffd08b}
+#ferry-app .ferry-today-summary,#ferry-app .ferry-today>details>summary{display:flex;align-items:center;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding:12px 15px}
+#ferry-app .ferry-today>details>summary{list-style:none;cursor:pointer}
+#ferry-app .ferry-today b{color:#a8e4dd;margin-right:5px}
+#ferry-app .ferry-today time{font-weight:650}
+#ferry-app .ferry-today>details>summary>span:nth-child(2){display:flex;align-items:center;gap:12px;margin-left:auto}
+#ferry-app .ferry-today summary small{font-size:.76rem;color:#bdd1df}
+#ferry-app .today-open{color:#ace2f4;font-size:.82rem}
+#ferry-app .today-open:after{display:inline-block;content:"";width:6px;height:6px;transform:translateY(-2px) rotate(45deg);border-bottom:1.5px solid;border-right:1.5px solid;margin:0 3px 0 8px}
+#ferry-app .ferry-today>details[open] .today-open:after{transform:translateY(2px) rotate(225deg)}
+#ferry-app .ferry-today .ferry-proof{padding:14px;border-top:1px solid #304d5e}
+#ferry-app .ferry-today>details>summary::-webkit-details-marker,#ferry-app .ferry-history summary::-webkit-details-marker{display:none}
+
+#ferry-app .pressure-note{color:#ffdb9a}
+#ferry-app .cap-note{font-variant-numeric:tabular-nums}
+#ferry-app .ferry-history summary{display:flex;align-items:center;gap:6px 10px;cursor:pointer;list-style:none;font-size:.83rem;color:#ace2f4;padding:8px 12px;border:1px solid #344e5c;background:#122c3b;border-radius:6px}
+#ferry-app .ferry-history summary:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+#ferry-app .ferry-history details[open]>summary:before{transform:rotate(45deg)}
+#ferry-app .ferry-history summary span{margin-left:auto;color:#e3f3fa;font-weight:600}
+#ferry-app .past-units{font-size:.76rem;color:#b8cfdc;margin:10px 0 4px}
+#ferry-app .past-table{font-size:.82rem;width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+#ferry-app .past-table :is(th,td){padding:6px;border-bottom:1px solid #344859;white-space:nowrap;font-weight:500;line-height:1.45}
+#ferry-app .past-table th:first-child{text-align:left}
+#ferry-app .past-table span,#ferry-app .past-table small{display:block}
+#ferry-app .past-table small,#ferry-app .past-table thead{font-size:inherit;color:#b8cfdc}
+#ferry-app .past-ok{color:#a8e4dd}
+
+#ferry-app .ferry-mechanism{border-block:1px solid var(--line);margin:24px 0;padding:22px 0;color:#c6dce1;font-size:.88rem;line-height:1.75}
+#ferry-app .ferry-mechanism :is(h2,h3,p,dl,dd){margin:0}
+#ferry-app .ferry-mechanism h2{font-size:1.1rem;color:#edf5f7;margin-bottom:6px}
+#ferry-app .mechanism-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+#ferry-app .mechanism-group{background:#11232e;border:1px solid #2c4452;border-radius:8px;padding:14px 18px}
+#ferry-app .mechanism-group h3{font-size:1rem;color:#aae5df}
+#ferry-app .mechanism-group dt{font-weight:650;color:#edf5f7;margin-top:11px}
+#ferry-app .mechanism-group p{font-size:.8rem}
+@media(max-width:680px){
+ #ferry-app .ferry-today{font-size:.83rem}
+ #ferry-app .ferry-today-summary,#ferry-app .ferry-today>details>summary{padding:10px;gap:6px}
+ #ferry-app .ferry-today>details>summary>span:first-child{flex-basis:100%}
+ #ferry-app .ferry-today>details>summary>span:nth-child(2){margin-left:0;gap:8px}
+ #ferry-app .ferry-today .ferry-proof{padding:12px 9px}
+ #ferry-app .ferry-history summary{font-size:.79rem;padding:8px}
+ #ferry-app .past-table{font-size:clamp(.68rem,3.1vw,.79rem)}
+ #ferry-app .past-table :is(th,td){padding:5px 1px}
+ #ferry-app .ferry-mechanism{font-size:.85rem}
+ #ferry-app .mechanism-groups{grid-template-columns:1fr;gap:12px}
+ #ferry-app .mechanism-group{padding:13px}
+}
+@media(max-width:360px){
+ #ferry-app .ferry-today{font-size:.76rem}
+ #ferry-app .ferry-today summary small,#ferry-app .ferry-history summary{font-size:.71rem}
+ #ferry-app .past-table thead{font-size:.64rem}
+}

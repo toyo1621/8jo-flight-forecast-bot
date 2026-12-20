@@ -14,11 +14,15 @@ from flight_forecast.ferry_alerts import (
     analyze,
     past_example,
 )
+from flight_forecast.ferry_departures import load_departures, save_departure
+from flight_forecast.ferry_history import similar_history
 from flight_forecast.ferry_model import score_trip
 from flight_forecast.ferry_weather import fetch_ferry_weather
 
 OFFICIAL = "https://www.tokaikisen.co.jp/schedule/#Hachijojima"
 WEEK = "月火水木金土日"
+MAX_SCORE = 97.0
+GUIDE = {"alert_labels": LABELS, "caution": CAUTION, "warning": WARNING, "rise": RISE}
 # 250 matched arrivals (2026-04-14 to 2026-12-19). Index zero is the
 # departure day, i.e. one day before arrival. Model and historical baseline.
 HORIZON = (
@@ -51,8 +55,7 @@ FEATURES = {
 
 
 def _score_label(score):
-    # Avoid implying certainty for extreme, nonzero predictions.
-    return "<0.1" if score < 0.05 else ">99.9" if score >= 99.95 else f"{score:.1f}"
+    return "<0.1" if score < 0.05 else f"{min(score, MAX_SCORE):.1f}"
 
 
 def _decision(row, now):
@@ -94,7 +97,8 @@ def _decision(row, now):
             "reason": "、".join(reasons)
             + " が学習範囲外のため、参考スコアを保留します。欠航を意味する表示ではありません。",
         }
-    score = 100 * (1 - row["risk"])
+    raw = 100 * (1 - row["risk"])
+    score = min(raw, MAX_SCORE)
     parts = row["parts"]
     label = max(parts, key=lambda k: abs(parts[k]))
     direction = "押し上げ" if parts[label] > 0 else "押し下げ"
@@ -102,6 +106,7 @@ def _decision(row, now):
     return {
         "score": score,
         "score_label": _score_label(score),
+        "cap_reduction": raw - score,
         "low": score < 60,
         "official": None,
         "symbol": "◎"
@@ -116,9 +121,69 @@ def _decision(row, now):
     }
 
 
-def make_board(weather, now):
+def _row(trip, now):
+    row = {**trip, "sea": None, "low": False, "pressure_used": None}
+    inputs = trip
+    if trip["route"]:
+        sea = analyze(trip["route"])
+        if sea["south"] != trip["allmax"]:
+            raise ValueError("The five original passages must be used for scoring")
+        model = score_trip(trip)
+        pressure = "hachijo_msl_hpa"
+        upper = model["bounds"][pressure][1]
+        # Limit the effect of unusually high pressure to its training maximum.
+        # Low-pressure and other out-of-range conditions remain on hold.
+        if model["outside"] == [pressure] and trip[pressure] > upper:
+            inputs = {**trip, pressure: upper}
+            model = score_trip(inputs)
+            row["pressure_used"] = upper
+        row.update(model, sea=sea)
+    row.update(_decision(row, now))
+    if row["score"] is not None:
+        row["history"] = similar_history(inputs)
+    arrival = date.fromisoformat(trip["arr"])
+    day = arrival.strftime("%m/%d")
+    weekday = WEEK[arrival.weekday()]
+    brier, climate = HORIZON[trip["lead"]]
+    row.update(
+        day=day,
+        weekday=weekday,
+        arrival=f"{day}（{weekday}）",
+        relative={1: "明日", 2: "明後日", 3: "3日後"}.get(
+            (arrival - now.date()).days, ""
+        ),
+        brier=brier,
+        climate=climate,
+    )
+    return row
+
+
+def _today(now, records):
+    day = now.date()
+    result = {
+        "arr": day.isoformat(),
+        "arrival": f"{day:%m/%d}（{WEEK[day.weekday()]}）",
+    }
+    notice = CANCELLATIONS.get(day.isoformat())
+    if notice and notice[1] <= now:
+        return {**result, "state": "欠航発表済み", "official": True}
+    record = records.get(day)
+    if record:
+        try:
+            captured = datetime.fromisoformat(record["captured"]).astimezone(JST)
+            return {
+                **_row(record["trip"], captured),
+                "saved_at": captured.strftime("%m/%d %H:%M"),
+            }
+        except (TypeError, ValueError, KeyError, IndexError):
+            logging.getLogger(__name__).warning("出港前の海況データが不完全です。")
+    return {**result, "state": "出港前の予報記録なし"}
+
+
+def make_board(weather, now, *, records=None):
     if len(weather) != len(HORIZON):
         raise ValueError("Expected eleven ferry arrivals")
+    records = records or {}
     days, trips = [], []
     for lead, trip in enumerate(weather):
         arrival = now.date() + timedelta(days=lead + 1)
@@ -128,80 +193,61 @@ def make_board(weather, now):
             or date.fromisoformat(trip["dep"]) != arrival - timedelta(days=1)
         ):
             raise ValueError("Mismatched ferry dates")
-        row = {**trip, "sea": None, "low": False}
-        if trip["route"]:
-            sea = analyze(trip["route"])
-            if sea["south"] != trip["allmax"]:
-                raise ValueError("The five original passages must be used for scoring")
-            row.update(score_trip(trip), sea=sea)
-        day = arrival.strftime("%m/%d")
-        weekday = WEEK[arrival.weekday()]
-        brier, climate = HORIZON[lead]
-        row.update(_decision(row, now))
-        row.update(
-            day=day,
-            weekday=weekday,
-            arrival=f"{day}（{weekday}）",
-            relative={0: "明日", 1: "明後日", 2: "3日後"}.get(lead, ""),
-            brier=brier,
-            climate=climate,
-        )
+        row = _row(trip, now)
         days.append(row)
-        # Do not expose a suppressed forecast via the graph's JSON.
         trips.append(
             {
                 key: row[key]
                 for key in ("lead", "dep", "arr", "route", "sea", "hachijo_msl_hpa")
             }
         )
-    current = CANCELLATIONS.get(now.date().isoformat())
-    today_notice = ""
-    if current and current[1] <= now and now.hour < 9:
-        today_notice = f"{now:%m/%d} 八丈島着は欠航発表済み（{current[0]}、{current[1]:%m/%d %H:%M} 確認）。"
     board = {
         "near": days[:3],
         "week": days[3:],
-        "official_url": OFFICIAL,
         "period": days[3]["day"] + "〜" + days[-1]["day"],
-        "today_notice": today_notice,
+        "today": _today(now, records),
+        "official_url": OFFICIAL,
         "example": past_example(),
-        "alert_labels": LABELS,
-        "caution": CAUTION,
-        "warning": WARNING,
-        "rise": RISE,
+        **GUIDE,
     }
     return board, {"trips": trips, "fetched_at": now.isoformat()}
 
 
-def render_ferry(now, page_url):
+def render_ferry(now, page_url, *, cache=None):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
+    records = load_departures(now, cache)
     context = {
         "page_url": page_url,
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
+        "max_score": MAX_SCORE,
+        "guide": GUIDE,
     }
     try:
-        board, payload = make_board(
-            fetch_ferry_weather(now.date(), allow_partial=True), now
-        )
-        return render_template(
+        weather = fetch_ferry_weather(now.date(), allow_partial=True)
+        board, payload = make_board(weather, now, records=records)
+        html = render_template(
             "ferry/index.html", ferry=board, payload=payload, **context
         )
+        save_departure(now, records, weather[0], cache)
+        return html
     except Exception:
         logging.getLogger(__name__).exception(
             "大型客船の予報は取得不可。飛行機の公開を続行します。"
         )
-        # Confirmed cancellations are independent of the weather services.
         notices = []
         for key, (reason, confirmed) in CANCELLATIONS.items():
             arrival = date.fromisoformat(key)
-            days = (arrival - now.date()).days
-            if confirmed <= now and (1 <= days <= 11 or (days == 0 and now.hour < 9)):
+            if confirmed <= now and 1 <= (arrival - now.date()).days <= 11:
                 notices.append(
                     f"{arrival:%m/%d} 八丈島着は欠航発表済み（{reason}、{confirmed:%m/%d %H:%M} 確認）。"
                 )
         return render_template(
-            "ferry/index.html", ferry=None, notices=notices, **context
+            "ferry/index.html",
+            ferry=None,
+            today=_today(now, records),
+            notices=notices,
+            **context,
         )

@@ -1,9 +1,10 @@
 (() => {
 'use strict';
-const data=JSON.parse(document.getElementById('ferry-data').textContent)
+const payload=document.getElementById('ferry-data')
+const data=payload?JSON.parse(payload.textContent):null
 const app=document.getElementById('ferry-app')
 const $=id=>app.querySelector('#'+id), all=q=>[...app.querySelectorAll(q)]
-const {trips}=data
+const {trips}=data||{}
 const palette={mint:'#6de4d0',hot:'#ff9f88',gold:'#ffce83',dim:'#a5bdcc',blue:'#70c3ff'}
 const dateOf=t=>new Date(t+'T00:00:00Z')
 const dow=t=>'日月火水木金土'[dateOf(t).getUTCDay()]
@@ -115,18 +116,19 @@ function openDetail(i){
  dialog.scrollTop=0
  chart()
 }
-dialog.querySelector('.dialog-close').onclick=()=>dialog.close()
-dialog.addEventListener('click',e=>{
- if(e.target!==dialog)return
- const r=dialog.getBoundingClientRect()
- if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
-})
-all('[data-show]').forEach(b=>b.onclick=()=>openDetail(+b.dataset.show))
-all('#metric button').forEach(b=>b.onclick=()=>{metric=b.dataset.m;chart()})
-
+if(dialog){
+ dialog.querySelector('.dialog-close').onclick=()=>dialog.close()
+ dialog.addEventListener('click',e=>{
+  if(e.target!==dialog)return
+  const r=dialog.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
+ })
+ all('[data-show]').forEach(b=>b.onclick=()=>openDetail(+b.dataset.show))
+ all('#metric button').forEach(b=>b.onclick=()=>{metric=b.dataset.m;chart()})
+}
 function route(){
- if(dialog.open)dialog.close()
- const found=all('details.week-day, details.sea-guide, article.forecast-tile').find(d=>'#'+d.id===location.hash)
+ if(dialog?.open)dialog.close()
+ const found=all('details.week-day, details.sea-guide, #mechanism, .ferry-today>details, article.forecast-tile').find(d=>'#'+d.id===location.hash)
  if(found){
   if(found.matches('details'))found.open=true
   found.scrollIntoView()
@@ -134,10 +136,11 @@ function route(){
 }
 function dateLabels(){
  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
+ const notice=$('arrival-notice')
+ if(notice)notice.hidden=today!==notice.dataset.arrival
+ if(!data)return
  const minutes=(Date.now()-Date.parse(data.fetched_at))/60000
  $('stale').hidden=minutes<=120
- const notice=$('arrival-notice')
- if(notice)notice.hidden=today!==trips[0].dep||new Date(Date.now()+9*3600000).getUTCHours()>=9
  all('[data-relative]').forEach(el=>{
   const diff=Math.round((dateOf(el.dataset.relative)-dateOf(today))/86400000)
   el.textContent=['今日','明日','明後日','3日後'][diff]||''
@@ -146,14 +149,15 @@ function dateLabels(){
 }
 app.addEventListener('click',event=>{
  if(!event.target.closest('a[href="#study"]'))return
- if(dialog.open)dialog.close()
+ if(dialog?.open)dialog.close()
  $('study').open=true
 })
 dateLabels()
 route()
-window.setInterval(dateLabels,60000)
+// Align the first refresh with the minute boundary, including JST midnight.
+window.setTimeout(()=>{dateLabels();window.setInterval(dateLabels,60000)},60000-Date.now()%60000)
 window.addEventListener('pageshow',dateLabels)
 window.addEventListener('hashchange',route)
 document.addEventListener('visibilitychange',dateLabels)
-new ResizeObserver(()=>{if(dialog.open)chart()}).observe($('graph').parentElement)
+if(dialog)new ResizeObserver(()=>{if(dialog.open)chart()}).observe($('graph').parentElement)
 })()
