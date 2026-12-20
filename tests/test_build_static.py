@@ -26,6 +26,7 @@ def stub_detailed_history():
          "visibility": 1.3, "cloud_cover_low": 90.0, "precipitation": None},
     ]
     with (
+        patch("flight_forecast.ferry.fetch_ferry_weather", side_effect=TimeoutError),
         patch("flight_forecast.build_static.fetch_detailed_history", return_value=history),
         patch("flight_forecast.build_static.fetch_visibility_history", return_value=visibility_history),
     ):
@@ -66,6 +67,10 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert home.index('class="about"') < home.index('class="analysis-links"') < home.index('<footer>')
     assert home.index('class="forecast-index"') < home.index('class="analysis-links"')
     assert 'href="history/">過去の予測と結果</a>' in home
+    assert 'href="ferry/">大型客船はこちら</a>' in home
+    assert home.index('class="analysis-links"') < home.index("大型客船はこちら") < home.index("<footer>")
+    assert "海況予報を取得できませんでした" in (tmp_path/"ferry"/"index.html").read_text()
+    assert "大型客船はこちら" not in result
     assert 'class="analysis-links"' not in result
     assert "<h2>実際の運航結果</h2>" not in result
     assert "公開時の予測" not in result

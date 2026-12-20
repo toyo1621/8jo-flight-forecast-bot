@@ -1,0 +1,121 @@
+{% import "ferry/_marine.html" as marine %}
+{# Flight styles are shared. Ferry scores and labels are supplied by the ferry view model. #}
+{% macro result(d, compact=false) %}
+  {% if d.score is not none %}
+    {% if compact %}
+      <span class="week-value{% if d.low %} week-value--low{% endif %}"><span class="week-symbol{% if d.symbol == '△' %} score-symbol--caution{% endif %}">{{ d.symbol }}</span>{{ d.score_label }}</span>
+    {% else %}
+      <p class="forecast-tile__label">運航参考スコア</p>
+      <p class="forecast-tile__score score-value"><span class="probability-symbol{% if d.symbol == '△' %} score-symbol--caution{% endif %}">{{ d.symbol }}</span><strong>{{ d.score_label }}</strong><span class="score-unit">/ 100</span></p>
+    {% endif %}
+  {% elif compact %}
+    <span class="week-value week-value--muted"><span class="week-status">{{ d.state }}</span></span>
+  {% else %}
+    <p class="forecast-tile__label">{{ d.badge }}</p>
+    <p class="forecast-tile__empty{% if d.official %} ferry-cancel{% endif %}">{{ d.state }}</p>
+  {% endif %}
+{% endmacro %}
+
+{% macro proof(d) %}
+<div class="ferry-proof" data-proof="{{ d.lead }}">
+  <h4>{{ d.arrival }} 八丈島着</h4>
+  <div class="ferry-decision">
+    {% if d.score is not none %}
+    <strong class="{{ 'minus' if d.low else 'plus' }}">{{ d.symbol }} {{ d.score_label }} <small>/ 100</small></strong>
+    {% else %}
+    <strong class="{{ 'minus' if d.official else 'quiet' }}">{{ d.state }}</strong>
+    {% endif %}
+    <p>{{ d.reason }}{% if d.official %} <a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% endif %}</p>
+  </div>
+  {% if d.score is not none %}
+  <h5>スコアの内訳 <small>学習時の平均条件と比較</small></h5>
+  <dl class="ferry-parts">
+    <div><dt>平均条件</dt><dd>{{ "%.1f"|format(d.avg) }}</dd></div>
+    {% for label,value in d.parts.items() %}
+    <div><dt>{{ label }}</dt><dd class="{{ 'minus' if value < 0 else 'plus' }}">{{ "%+.1f"|format(value) }}</dd></div>
+    {% endfor %}
+  </dl>
+  <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
+    <p>学習に使った371便の各項目の平均を入力したときのスコアを出発点にしています。波高・波周期・海面気圧の3組を順に今回の予報に置き換え、スコアの変化を全6通りの順序で平均しました。波高は従来の3島の往復最大値と一緒に置き換えます。表示は小数第1位までのため、合計に丸め誤差が生じます。</p>
+    <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。往復最大 {{ "%.2f"|format(d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
+    <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
+  </details>
+  {% endif %}
+  {% if d.route %}{{ marine.route_table(d, ferry) }}{% endif %}
+  {% if d.route and not d.official %}
+  <p class="ferry-caption">到着{{ d.lead+1 }}日前の検証（250便）で、基本モデルのブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+<section id="forecast" class="forecast-board ferry-board" aria-labelledby="ferry-title" data-interactive>
+  <div class="forecast-board__header">
+    <h2 id="ferry-title">到着日ごとの運航目安</h2>
+    <a class="official-link" href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船の運航状況</a>
+  </div>
+  <div class="days">
+    <div class="day">
+      {% if ferry.today_notice %}<p id="arrival-notice" class="ferry-notice">{{ ferry.today_notice }}　<a href="{{ ferry.official_url }}">東海汽船公式</a></p>{% endif %}
+      <div class="day-heading">
+        <div class="day-title"><h3>八丈島着 <span class="ferry-ship">大型客船 3400便</span></h3></div>
+        <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
+      </div>
+      <div class="flights">
+        {% for d in ferry.near %}
+        <article id="ferry-{{ d.arr }}" class="forecast-tile{% if d.official %} forecast-tile--cancelled{% elif d.low %} forecast-tile--low{% endif %}">
+          <div class="forecast-tile__identity">
+            <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ d.relative }}</span><time datetime="{{ d.arr }}">{{ d.day }}（{{ d.weekday }}）</time></h4>
+            <p>8:55 <span>着</span></p>
+            <small>前夜 {{ d.dep[5:]|replace("-", "/") }} 竹芝発</small>
+          </div>
+          <div class="forecast-tile__result">
+            {{ result(d) }}
+            {% if d.route %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
+          </div>
+          <div class="forecast-tile__footer">
+            <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{{ d.short }} {% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
+            <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-show="{{ d.lead }}" aria-label="{{ d.day }} 八丈島着の根拠と詳細">根拠・詳細</button>
+          </div>
+          <noscript><details class="ferry-nojs"><summary>根拠・詳細</summary>{{ proof(d) }}</details></noscript>
+          <template id="proof-{{ d.lead }}">{{ proof(d) }}</template>
+        </article>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {{ marine.rules(ferry) }}
+  <section class="forecast-week" aria-labelledby="ferry-week">
+    <div class="forecast-week__heading">
+      <h3 id="ferry-week"><span id="ferry-period">{{ ferry.period }}</span>の早見表</h3><span>参考スコア / 100　波高（m）</span>
+    </div>
+    <div class="week-grid week-columns" aria-hidden="true">
+      <span>八丈島着</span><span>運航目安</span><span class="wide coastal">大島沖<small>3時</small></span><span class="wide coastal">新島沖<small>4時</small></span><span class="wide">三宅島<small>5時</small></span><span class="wide">御蔵島<small>6時</small></span><span>八丈島<small>9時</small></span><span>9地点最大</span><span>根拠</span>
+    </div>
+    {% for d in ferry.week %}
+    <details class="week-day" id="ferry-{{ d.arr }}">
+      <summary class="week-grid">
+        <time datetime="{{ d.arr }}">{{ d.day }}<small>（{{ d.weekday }}）</small></time>
+        <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
+        {% if d.route %}
+        {% for v in [d.route[0].ec_hs,d.route[1].ec_hs,d.m5w,d.k6w,d.h9w,d.sea.max] %}
+        <span class="ferry-wave{% if loop.index < 5 %} wide{% endif %}{% if loop.index < 3 %} coastal{% endif %}{% if loop.last %} peak{% endif %}"><span class="visually-hidden">{{ ['大島沖','新島沖','三宅島','御蔵島','八丈島','9地点最大'][loop.index0] }}の波高 </span>{{ "%.2f"|format(v) }}<span class="visually-hidden"> メートル</span></span>
+        {% endfor %}
+        {% else %}
+        <span style="grid-column:3 / -2">—</span>
+        {% endif %}
+        <span class="week-toggle"><span class="week-toggle__word">根拠</span><i aria-hidden="true"></i></span>
+      </summary>
+      <div class="week-evidence">
+        {{ proof(d) }}
+        {% if d.route %}<button type="button" class="ferry-graph-button secondary-link" aria-haspopup="dialog" aria-controls="ferry-dialog" data-show="{{ d.lead }}">地点別の海況とグラフを見る ›</button>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  <div class="forecast-board__footer">
+    <p class="far-note"><b>※ 7日以上先の到着便</b>　先の日程ほど予報の精度が下がります。参考スコアは旅程を考える目安として、出発が近づいたら改めてご確認ください。</p>
+    <p>× は公式の欠航発表を意味しません。参考スコアは、過去の運航実績と海況予報から計算した独自の指標です。実際の就航確率ではありません。最新の運航状況は<a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。
+      <span class="forecast-board__credit">気象・海洋データ　気象庁・ECMWF・Météo-France・Copernicus Marine（<a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 経由）</span>
+    </p>
+  </div>
+</section>
