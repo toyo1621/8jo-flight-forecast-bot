@@ -8,7 +8,7 @@
 <title>三御八航路 運航の目安｜八丈島着の大型客船と海況</title>
 
 <link rel="stylesheet" href="../static/styles.css?v=20261217-week-confidence">
-<link rel="stylesheet" href="../static/ferry/style.css?v=1">
+<link rel="stylesheet" href="../static/ferry/style.css?v=2">
 <noscript><style>.ferry-board .flights{display:block}.ferry-board .forecast-tile{display:block;margin-bottom:1rem}#ferry-app .ferry-board :is(.forecast-tile__detail,.ferry-graph-button){display:none}</style></noscript></head>
 <body class="home-view">
 <main class="container container--home" id="ferry-app">
@@ -19,21 +19,24 @@
   <p class="updated">{% if ferry %}予報取得{% else %}更新確認{% endif %} {{ updated_at }}（日本時間）<span id="stale" hidden>古い予報です。公式の運航状況をご確認ください。</span></p>
   <details class="quick-guide">
     <summary>数値の見方<span class="status-legend"><span><i class="legend-dot legend-dot--blue"></i>青：60以上</span><span><i class="legend-dot legend-dot--orange"></i>オレンジ：60未満</span></span></summary>
-    <p><strong>運航参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。高いほど八丈島へ到着しやすいという試算です。×でも公式の欠航発表を意味しません。</p>
-    <p><strong>計算方法</strong>　三宅島・御蔵島・八丈島の波高と波周期、この3島の往復5地点の最大波高、八丈島の海面気圧から、ロジスティック回帰で欠航の見込みを計算します。運航参考スコアは（1 − 欠航の推定値）× 100 です。飛行機とは別のモデルです。</p>
-    <p><strong>表示の範囲</strong>　東京発の大型客船が八丈島に寄港できるかを扱います。三宅島・御蔵島の寄港可否や復路の運航は判定しません。欠航リスクは推定値が20%未満なら低め、20%以上50%未満なら注意、50%以上なら高めと表記します。学習範囲を超える場合は判定を保留します。</p>
-    <p>公式の運航状況とは自動連携していません。掲載済みの公式発表を優先します。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
+    <p><strong>運航参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。上限は{{ max_score }}点で、高いほど八丈島へ到着しやすいという試算です。×でも公式の欠航発表を意味しません。</p>
+    <p><strong>計算方法</strong>　三宅島・御蔵島・八丈島の波高と波周期、この3島の往復5地点の最大波高、八丈島の海面気圧から、ロジスティック回帰で欠航の見込みを計算します。（1 − 欠航の推定値）× 100 を計算し、{{ max_score }}点を超えた場合は{{ max_score }}点と表示します。飛行機とは別のモデルです。</p>
+    <p><strong>表示の範囲</strong>　東京発の大型客船が八丈島に寄港できるかを扱います。三宅島・御蔵島の寄港可否や復路の運航は判定しません。欠航リスクは推定値が20%未満なら低め、20%以上50%未満なら注意、50%以上なら高めと表記します。気圧だけが学習時の最高値を超える場合は、その最高値で計算します。その他の範囲外は判定を保留します。</p>
+    <p>当日分は前夜の出港前に保存した予報を当日中掲載します。公式の運航状況とは自動連携していません。掲載済みの公式発表を優先します。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
   </details>
 </header>
+{% import "ferry/_board.html" as forecast with context %}
 {% if ferry %}
-  {% include "ferry/_board.html" %}
+  {{ forecast.board() }}
 {% else %}
+  {{ forecast.current_arrival(today) }}
   <section class="ferry-notice" id="forecast">
     {% for notice in notices %}<p>{{ notice }}</p>{% endfor %}
     <h2>海況予報を取得できませんでした</h2>
     <p>次の更新までスコアの表示を見合わせます。<a href="{{ official_url }}">東海汽船の運航状況をご確認ください。</a></p>
   </section>
 {% endif %}
+{% include "ferry/_mechanism.html" %}
 <nav class="forecast-index" aria-label="関連情報">
   <h2>関連情報</h2>
   <div class="forecast-index-links">
@@ -60,7 +63,7 @@
 <details id="study" class="sea-guide">
   <summary>到着までの日数と予測精度</summary>
   <div>
-    <p>2026年4月14日〜12月19日着の250便で、各時点の予測と実績のずれを調べました。ブライアスコアは小さいほど高精度です。到着8日前の精度は過去の平均欠航率を使う場合とほぼ同じで、9〜11日前の精度はそれを下回りました。</p>
+    <p>2026年4月14日〜12月19日着の250便で、各時点の予測と実績のずれを調べました。ブライアスコアは小さいほど高精度です。以下は表示上限を適用する前の基本モデルの検証値です。到着8日前の精度は過去の平均欠航率を使う場合とほぼ同じで、9〜11日前の精度はそれを下回りました。</p>
     <table class="ferry-sea-table">
       <thead><tr><th>予測時点</th><th>基本モデル</th><th>平均欠航率のみ</th></tr></thead>
       <tbody>{% for risk,climate in horizon %}
@@ -77,6 +80,6 @@
 </main>
 {% if ferry %}
 <script id="ferry-data" type="application/json">{{ payload|tojson }}</script>
-<script src="../static/ferry/app.js?v=1"></script>
 {% endif %}
+<script src="../static/ferry/app.js?v=2"></script>
 </body></html>

@@ -1,0 +1,30 @@
+{% macro past_results(h) %}
+{% if h.examples %}
+<section class="ferry-history">
+  <h5>計算対象の過去実績 <small>八丈島着・{{ h.total }}便中、運航{{ h.operated }}便／欠航{{ h.cancelled }}便</small></h5>
+  <details>
+    <summary>条件が近い{{ h.examples|length }}便 <span>運航 {{ h.similar_operated }}　欠航 {{ h.similar_cancelled }}</span></summary>
+    <p class="ferry-caption">学習に使った全{{ h.total }}便から、3島の波高と周期、往復最大波高、気圧の8項目をそれぞれのばらつきに合わせて比較し、近い順に並べました。比較用の事例で、点数は全{{ h.total }}便から学んだ傾向で計算します。</p>
+    <div class="past-units">上段は波高（m）、下段は周期（秒）。気圧は八丈島の海面気圧（hPa）。</div>
+    <table class="past-table">
+      <caption class="visually-hidden">条件が近い過去の着便、実績と出港前の予報</caption>
+      <thead><tr><th scope="col">八丈島着</th><th scope="col">三宅島</th><th scope="col">御蔵島</th><th scope="col">八丈島</th><th scope="col">最大波高</th><th scope="col">気圧</th></tr></thead>
+      <tbody>
+      {% for p in h.examples %}
+        <tr>
+          <th scope="row"><time datetime="{{ p.arr }}">{{ p.arr[2:]|replace("-", "/") }}</time>
+            <span class="{{ 'minus' if p.cancel else 'past-ok' }}">{{ '欠航' if p.cancel else '運航' }}</span>
+          </th>
+          {% for k in ['miyake','mikura','hachijo'] %}
+          <td>{{ "%.2f"|format(p[k ~ '_m']) }}<small>{{ "%.2f"|format(p[k ~ '_s']) }}</small></td>
+          {% endfor %}
+          <td>{{ "%.2f"|format(p.allmax) }}</td><td>{{ "%.1f"|format(p.hachijo_msl_hpa) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="ferry-caption">最大波高は三宅島・御蔵島・八丈島の往復5地点の最大値です。</p>
+  </details>
+</section>
+{% endif %}
+{% endmacro %}

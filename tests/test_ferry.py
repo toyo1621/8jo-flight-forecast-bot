@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -6,6 +6,7 @@ import pytest
 from flight_forecast.app_config import JST
 from flight_forecast.ferry import HORIZON, make_board, render_ferry
 from flight_forecast.ferry_alerts import analyze, past_example
+from flight_forecast.ferry_model import score_trip
 from flight_forecast.ferry_weather import ISLANDS, PASSAGES
 from flight_forecast.web_app import app
 
@@ -95,16 +96,23 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
     assert "海況のみ" not in html and "7日以上先" in html
     assert html.count('class="ferry-far"') == 5
     assert html.count('class="week-value') == 8
-    assert 'id="ferry-2026-12-31"' not in html
+    assert 'id="ferry-2026-12-31"' in html
+    assert "出港前の予報記録なし" in html
     for trip in rows:
         assert f'id="ferry-{trip["arr"]}"' in html
         assert f'datetime="{trip["arr"]}"' in html
+        start = f'data-proof="{trip["lead"]}"'
+        proof = html.split(start, 1)[1].split("往復9地点", 1)[0]
+        assert "計算対象の過去実績" in proof
+        assert "371便中、運航285便／欠航86便" in proof
+        assert "条件が近い10便" in proof
+        assert proof.count("<time datetime=") == 10
 
 
 def test_suppressed_scores_and_midnight_rollover():
     now = datetime(2026, 12, 20, 14, tzinfo=JST)
     rows = weather(now.date())
-    rows[2]["hachijo_msl_hpa"] = 1030.2
+    rows[2]["hachijo_msl_hpa"] = 986.9
     board, data = make_board(rows, now)
     assert board["near"][0]["state"] == "欠航発表済み"
     assert board["near"][0]["score"] is None
@@ -114,9 +122,9 @@ def test_suppressed_scores_and_midnight_rollover():
     midnight = datetime(2026, 12, 21, tzinfo=JST)
     rows = weather(midnight.date())
     board, _ = make_board(rows, midnight)
-    assert "12/21 八丈島着は欠航発表済み" in board["today_notice"]
+    assert board["today"]["state"] == "欠航発表済み"
     assert board["near"][0]["score"] is not None
-    assert not make_board(rows, midnight.replace(hour=9))[0]["today_notice"]
+    assert "history" not in board["today"]
     rows[0]["arr"] = date(2026, 12, 21).isoformat()
     with pytest.raises(ValueError, match="dates"):
         make_board(rows, midnight)
@@ -143,3 +151,108 @@ def test_confirmed_cancellations_override_missing_weather():
         "12/21 八丈島着は欠航発表済み" in html
         and "海況予報を取得できませんでした" in html
     )
+
+
+@pytest.mark.parametrize("hour,minute", [(0, 0), (9, 0), (23, 59)])
+@pytest.mark.parametrize("outage", [False, True])
+def test_today_cancellation_supersedes_saved_score_all_day_jst(
+    tmp_path, hour, minute, outage
+):
+    cache = tmp_path / "departures.json"
+    day = datetime(2026, 12, 20, 12, tzinfo=JST)
+    with app.app_context(), patch("flight_forecast.ferry.fetch_ferry_weather") as fetch:
+        fetch.return_value = weather(day.date())
+        render_ferry(day, "/", cache=cache)
+        assert cache.is_file()
+        today = datetime(2026, 12, 21, hour, minute, tzinfo=JST)
+        fetch.return_value = weather(today.date())
+        if outage:
+            fetch.side_effect = TimeoutError()
+        html = render_ferry(today.astimezone(UTC), "/", cache=cache)
+        fetch.assert_called_with(today.date(), allow_partial=True)
+        notice = html.split('data-arrival="2026-12-21"', 1)[1].split("</div>", 1)[0]
+        assert 'id="ferry-2026-12-21"' in notice
+        assert "12/21（月）" in notice
+        assert "欠航発表済み" in notice
+        assert "現地海上不良" not in notice
+        assert "week-value" not in notice and "根拠" not in notice
+        assert 'data-proof="today"' not in html
+        assert ("海況予報を取得できませんでした" in html) == outage
+        tomorrow = datetime(2026, 12, 22, tzinfo=JST)
+        fetch.return_value = weather(tomorrow.date())
+        html = render_ferry(tomorrow, "/", cache=cache)
+        assert 'data-arrival="2026-12-22"' in html
+        assert "欠航発表済み" not in html
+
+
+def test_high_pressure_only_uses_training_limit_without_changing_forecast():
+    now = datetime(2026, 12, 21, 1, tzinfo=JST)
+    rows = weather(now.date())
+    # 12/23 arrival, forecast at 12/21 01:16 JST.
+    trip = rows[1]
+    trip.update(
+        miyake_m=1.72,
+        mikura_m=1.68,
+        hachijo_m=1.56,
+        miyake_s=7.6,
+        mikura_s=7.85,
+        hachijo_s=8.1,
+        hachijo_msl_hpa=1029.8,
+        allmax=1.72,
+        m5w=1.72,
+        k6w=1.68,
+        h9w=1.56,
+        route=route({5: 1.72, 6: 1.68, 9: 1.56, 13: 1.50, 14: 1.54}),
+    )
+    for location, period in zip(trip["route"][2:5], (7.6, 7.85, 8.1), strict=True):
+        location["ec_t"] = period
+    board, payload = make_board(rows, now)
+    row = board["near"][1]
+    assert trip["hachijo_msl_hpa"] == row["hachijo_msl_hpa"] == 1029.8
+    assert payload["trips"][1]["hachijo_msl_hpa"] == 1029.8
+    expected = score_trip({**trip, "hachijo_msl_hpa": 1029.6})
+    assert row["pressure_used"] == 1029.6
+    assert row["parts"] == expected["parts"]
+    assert row["score"] == 97.0 and row["score_label"] == "97.0"
+    assert row["cap_reduction"] == pytest.approx(100 * (1 - expected["risk"]) - 97)
+    assert row["history"]["similar_operated"] == 10
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+    ):
+        html = render_ferry(now, "/")
+    proof = html.split('id="proof-1"', 1)[1].split("</template>", 1)[0]
+    assert "判定保留" not in proof
+    assert "97.0" in proof and "−2.9" in proof
+    assert "1029.8 hPa" in proof and "1029.6 hPa" in proof
+    assert "運航 10" in proof and "欠航 0" in proof
+
+
+def test_cap_also_applies_to_normal_pressure_and_weekly_forecasts():
+    now = datetime(2026, 12, 21, tzinfo=JST)
+    rows = weather(now.date())
+    rows[-1]["hachijo_msl_hpa"] = 1029.6
+    board, _ = make_board(rows, now)
+    near, week = board["near"][0], board["week"][-1]
+    assert near["score"] == pytest.approx(100 * (1 - score_trip(rows[0])["risk"]))
+    assert near["cap_reduction"] == 0
+    assert week["pressure_used"] is None
+    assert week["score"] == 97 and week["cap_reduction"] > 0
+
+
+@pytest.mark.parametrize(
+    "conditions",
+    [
+        {"hachijo_msl_hpa": 986.9},
+        {"hachijo_s": 14.0},
+        {"hachijo_msl_hpa": 1030.2, "hachijo_s": 14.0},
+    ],
+)
+def test_other_out_of_range_conditions_still_on_hold(conditions):
+    now = datetime(2026, 12, 21, tzinfo=JST)
+    rows = weather(now.date())
+    rows[0].update(conditions)
+    row = make_board(rows, now)[0]["near"][0]
+    assert row["state"] == "判定保留"
+    assert row["pressure_used"] is None and row["score"] is None
+    assert "history" not in row

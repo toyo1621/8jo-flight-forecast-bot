@@ -1,3 +1,4 @@
+{% import "ferry/_history.html" as hist %}
 {% import "ferry/_marine.html" as marine %}
 {# Flight styles are shared. Ferry scores and labels are supplied by the ferry view model. #}
 {% macro result(d, compact=false) %}
@@ -17,7 +18,7 @@
 {% endmacro %}
 
 {% macro proof(d) %}
-<div class="ferry-proof" data-proof="{{ d.lead }}">
+<div class="ferry-proof" data-proof="{{ 'today' if d.saved_at else d.lead }}">
   <h4>{{ d.arrival }} 八丈島着</h4>
   <div class="ferry-decision">
     {% if d.score is not none %}
@@ -28,6 +29,9 @@
     <p>{{ d.reason }}{% if d.official %} <a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% endif %}</p>
   </div>
   {% if d.score is not none %}
+  {% if d.pressure_used is not none %}
+  <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
+  {% endif %}
   <h5>スコアの内訳 <small>学習時の平均条件と比較</small></h5>
   <dl class="ferry-parts">
     <div><dt>平均条件</dt><dd>{{ "%.1f"|format(d.avg) }}</dd></div>
@@ -35,19 +39,40 @@
     <div><dt>{{ label }}</dt><dd class="{{ 'minus' if value < 0 else 'plus' }}">{{ "%+.1f"|format(value) }}</dd></div>
     {% endfor %}
   </dl>
+  {% if d.cap_reduction > 0 %}
+  <p class="ferry-caption cap-note">表示上限 {{ max_score }} 点を適用{% if d.cap_reduction >= 0.05 %}（上限による調整 −{{ "%.1f"|format(d.cap_reduction) }} 点）{% endif %}</p>
+  {% endif %}
   <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
-    <p>学習に使った371便の各項目の平均を入力したときのスコアを出発点にしています。波高・波周期・海面気圧の3組を順に今回の予報に置き換え、スコアの変化を全6通りの順序で平均しました。波高は従来の3島の往復最大値と一緒に置き換えます。表示は小数第1位までのため、合計に丸め誤差が生じます。</p>
+    <p>学習に使った371便の各項目の平均を入力したときのスコアを出発点にしています。波高・波周期・海面気圧の3組を順に今回の予報に置き換え、スコアの変化を全6通りの順序で平均しました。波高は3島の往復最大値と一緒に置き換えます。表示は小数第1位までのため、合計に丸め誤差が生じます。</p>
     <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。往復最大 {{ "%.2f"|format(d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
     <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
   </details>
   {% endif %}
-  {% if d.route %}{{ marine.route_table(d, ferry) }}{% endif %}
+  {% if d.history %}{{ hist.past_results(d.history) }}{% endif %}
+  {% if d.route %}{{ marine.route_table(d, guide) }}{% endif %}
   {% if d.route and not d.official %}
   <p class="ferry-caption">到着{{ d.lead+1 }}日前の検証（250便）で、基本モデルのブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
   {% endif %}
 </div>
 {% endmacro %}
 
+{% macro current_arrival(d) %}
+<div id="arrival-notice" data-arrival="{{ d.arr }}" class="ferry-today{% if d.official %} ferry-today--cancelled{% endif %}">
+  {% if d.saved_at %}<details id="ferry-{{ d.arr }}"><summary>{% else %}<div id="ferry-{{ d.arr }}" class="ferry-today-summary">{% endif %}
+    <span><b>今日</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time> 八丈島着</span>
+    {% if d.saved_at %}
+      <span>{{ result(d,true) }}<small>出港前 {{ d.saved_at }} の予報</small></span>
+      <span class="today-open">根拠</span>
+    </summary>
+    {{ proof(d) }}
+    </details>
+    {% else %}
+      <strong>{{ d.state }}</strong>
+    </div>
+    {% endif %}
+</div>
+{% endmacro %}
+{% macro board() %}
 <section id="forecast" class="forecast-board ferry-board" aria-labelledby="ferry-title" data-interactive>
   <div class="forecast-board__header">
     <h2 id="ferry-title">到着日ごとの運航目安</h2>
@@ -55,7 +80,7 @@
   </div>
   <div class="days">
     <div class="day">
-      {% if ferry.today_notice %}<p id="arrival-notice" class="ferry-notice">{{ ferry.today_notice }}　<a href="{{ ferry.official_url }}">東海汽船公式</a></p>{% endif %}
+      {{ current_arrival(ferry.today) }}
       <div class="day-heading">
         <div class="day-title"><h3>八丈島着 <span class="ferry-ship">大型客船 3400便</span></h3></div>
         <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
@@ -119,3 +144,4 @@
     </p>
   </div>
 </section>
+{% endmacro %}

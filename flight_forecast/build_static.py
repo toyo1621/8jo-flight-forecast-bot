@@ -21,6 +21,7 @@ from flight_forecast.bigquery_storage import (
     save_prediction_snapshots,
 )
 from flight_forecast.ferry import render_ferry
+from flight_forecast.ferry_departures import CACHE as FERRY_CACHE
 from flight_forecast.forecast_archive import build_archive_days, public_archive_days
 from flight_forecast.forecast_cache import format_forecast_timestamp
 from flight_forecast.prediction_provenance import (
@@ -632,7 +633,9 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         # Flight rendering can span midnight. Date the marine API request
         # independently while preserving explicit test/reference clocks.
         ferry_time = now_provider().astimezone(JST) if live_build else current_time
-        ferry_html = render_ferry(ferry_time, f"{SITE_URL}ferry/")
+        ferry_html = render_ferry(
+            ferry_time, f"{SITE_URL}ferry/", cache=FERRY_CACHE if live_build else None
+        )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / ".nojekyll").touch()
