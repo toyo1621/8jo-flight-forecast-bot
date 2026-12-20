@@ -166,3 +166,29 @@ def test_one_missing_crossing_does_not_hide_other_arrivals(forecasts):
     assert len(trips) == 11
     assert all(len(t["route"]) == 9 for t in trips[:-1])
     assert trips[-1]["route"] == []
+
+
+@pytest.mark.parametrize("phase", ["waves", "pressure"])
+def test_temporary_handshake_timeout_recovers_without_restarting_other_feeds(
+    forecasts, phase, monkeypatch
+):
+    monkeypatch.setattr("flight_forecast.clients.http.time.sleep", lambda _: None)
+    responses = list(forecasts)
+    where = 0 if phase == "waves" else 1
+    responses.insert(where, requests.ReadTimeout("TLS handshake timed out"))
+    client = _session(*responses)
+    trips = fetch_ferry_weather(TODAY, session=client, allow_partial=True)
+    assert len(trips) == 11 and all(t["route"] for t in trips)
+    calls = client.get.call_args_list
+    assert len(calls) == 4 and calls[where] == calls[where + 1]
+    assert calls[where].kwargs["timeout"] == (8, 10)
+
+
+def test_persistent_weather_timeout_stops_after_three_attempts(forecasts, monkeypatch):
+    delays = []
+    monkeypatch.setattr("flight_forecast.clients.http.time.sleep", delays.append)
+    client = _session(forecasts[0], *[requests.Timeout() for _ in range(3)])
+    with pytest.raises(requests.Timeout):
+        fetch_ferry_weather(TODAY, session=client, allow_partial=True)
+    assert delays == [1, 2]
+    assert client.get.call_count == 4
