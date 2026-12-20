@@ -167,6 +167,7 @@ def forecast_publication_quality(days, current_time):
 
 
 def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
+    live_build = current_time is None and now_provider is None
     now_provider = now_provider or (lambda: datetime.now(JST))
     current_time = (current_time or now_provider()).astimezone(JST)
     today = current_time.date()
@@ -628,7 +629,10 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             for page in flight_pages
         ]
         not_found_html = render_template("404.html")
-        ferry_html = render_ferry(current_time, f"{SITE_URL}ferry/")
+        # Flight rendering can span midnight. Date the marine API request
+        # independently while preserving explicit test/reference clocks.
+        ferry_time = now_provider().astimezone(JST) if live_build else current_time
+        ferry_html = render_ferry(ferry_time, f"{SITE_URL}ferry/")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / ".nojekyll").touch()

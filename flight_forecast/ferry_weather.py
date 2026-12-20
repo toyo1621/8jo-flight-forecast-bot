@@ -6,6 +6,8 @@ from math import pi
 
 import requests
 
+from flight_forecast.clients.http import request_with_retries
+
 MARINE = "https://marine-api.open-meteo.com/v1/marine"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 ISLANDS = ("八丈島", "三宅島", "御蔵島", "大島", "新島")
@@ -47,7 +49,7 @@ def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high
 
 
-def _sites(client, url, locations, times, **query):
+def _sites(client, url, locations, times, *, optional=False, **query):
     params = {
         "latitude": ",".join(str(lat) for lat, _ in locations),
         "longitude": ",".join(str(lon) for _, lon in locations),
@@ -55,9 +57,13 @@ def _sites(client, url, locations, times, **query):
         "forecast_days": 12,
         "timezone": "Asia/Tokyo",
     }
-    # The flight publisher shares the build. Do not retry or wait on a long backoff.
-    response = client.get(url, params=params, timeout=(2, 4))
-    response.raise_for_status()
+    # The connect timeout includes the TLS handshake. The two required feeds
+    # use the publisher's bounded retries. Optional details get one attempt.
+    if optional:
+        response = client.get(url, params=params, timeout=(5, 6))
+        response.raise_for_status()
+    else:
+        response = request_with_retries(client.get, url, params, timeout=(8, 10))
     payload = response.json()
     sites = [payload] if isinstance(payload, dict) else payload
     if not isinstance(sites, list) or len(sites) != len(locations):
@@ -200,6 +206,7 @@ def fetch_ferry_weather(
             MARINE,
             OFFSHORE[:3],
             times,
+            optional=True,
             cell_selection="sea",
             models="meteofrance_wave,meteofrance_currents",
             hourly=",".join(k for k, _ in EXTRAS.values()),
