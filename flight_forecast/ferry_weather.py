@@ -1,0 +1,233 @@
+"""Open-Meteo inputs for eleven departures, sampled on each arrival day in JST."""
+
+import logging
+from datetime import date, datetime, time, timedelta
+from math import pi
+
+import requests
+
+MARINE = "https://marine-api.open-meteo.com/v1/marine"
+FORECAST = "https://api.open-meteo.com/v1/forecast"
+ISLANDS = ("八丈島", "三宅島", "御蔵島", "大島", "新島")
+OFFSHORE = (
+    (33.15, 139.87),
+    (34.08, 139.48),
+    (33.89, 139.56),
+    (34.75, 139.65),
+    (34.37, 139.55),
+)
+HACHIJO = (33.115, 139.78)
+# Hours and island indices. Oshima and Niijima are approximate passages, not calls.
+PASSAGES = ((3, 3), (4, 4), (5, 1), (6, 2), (9, 0), (13, 2), (14, 1), (15, 4), (16, 3))
+PRESSURE_SOURCES = {
+    "jma_msm": "気象庁 MSM",
+    "jma_gsm": "気象庁 GSM",
+    "ecmwf_ifs025": "ECMWF IFS",
+}
+WAVES = {
+    "hs": ("wave_height", "m"),
+    "t": ("wave_period", "s"),
+    "d": ("wave_direction", "°"),
+}
+EXTRAS = {
+    **WAVES,
+    "ww": ("wind_wave_height", "m"),
+    "wt": ("wind_wave_period", "s"),
+    "wd": ("wind_wave_direction", "°"),
+    "sw": ("swell_wave_height", "m"),
+    "st": ("swell_wave_period", "s"),
+    "sd": ("swell_wave_direction", "°"),
+    "u": ("ocean_current_velocity", "m/s"),
+    "ud": ("ocean_current_direction", "°"),
+}
+LIMITS = {"m": (0, 40), "s": (0, 60), "°": (0, 360), "m/s": (0, 10), "hPa": (800, 1100)}
+
+
+def _number(value, low, high):
+    return type(value) in (float, int) and low <= value <= high
+
+
+def _sites(client, url, locations, times, **query):
+    params = {
+        "latitude": ",".join(str(lat) for lat, _ in locations),
+        "longitude": ",".join(str(lon) for _, lon in locations),
+        **query,
+        "forecast_days": 12,
+        "timezone": "Asia/Tokyo",
+    }
+    # The flight publisher shares the build. Do not retry or wait on a long backoff.
+    response = client.get(url, params=params, timeout=(2, 4))
+    response.raise_for_status()
+    payload = response.json()
+    sites = [payload] if isinstance(payload, dict) else payload
+    if not isinstance(sites, list) or len(sites) != len(locations):
+        raise ValueError("船の予報地点数が一致しません。")
+    for site, (lat, lon) in zip(sites, locations, strict=True):
+        # Marine grids snap to neighboring cells. Check order before indexing.
+        if not (
+            isinstance(site, dict)
+            and _number(site.get("latitude"), lat - 0.08, lat + 0.08)
+            and _number(site.get("longitude"), lon - 0.08, lon + 0.08)
+            and site.get("timezone") == "Asia/Tokyo"
+            and site.get("utc_offset_seconds") == 32400
+            and isinstance(site.get("hourly"), dict)
+            and isinstance(site.get("hourly_units"), dict)
+            and site["hourly"].get("time") == times
+        ):
+            raise ValueError("船の予報地点または日本時間の時系列が一致しません。")
+    return sites
+
+
+def _value(site, index, key, unit):
+    if site is None or site["hourly_units"].get(key) != unit:
+        return None
+    series = site["hourly"].get(key)
+    if not isinstance(series, list) or len(series) != len(site["hourly"]["time"]):
+        return None
+    value = series[index]
+    return value if _number(value, *LIMITS[unit]) else None
+
+
+def _extras(site, index):
+    values = {}
+    for alias, (name, unit) in EXTRAS.items():
+        model = "meteofrance_currents" if alias in ("u", "ud") else "meteofrance_wave"
+        values[alias] = _value(site, index, f"{name}_{model}", unit)
+    # Match the original display at the boundary of the wave forecast. Some
+    # series still include periods for hours with no corresponding wave heights.
+    if values["hs"] is None:
+        values = dict.fromkeys(EXTRAS)
+    values.pop("d")
+    values["flux"] = None
+    if values["hs"] is not None and values["t"]:
+        values["flux"] = (
+            1025 * 9.81**2 / (64 * pi * 1000) * values["hs"] ** 2 * values["t"]
+        )
+    return values
+
+
+def _trip(today, lead, wam, air, extras):
+    departure = today + timedelta(days=lead)
+    arrival = departure + timedelta(days=1)
+    start = 24 * (lead + 1)
+    model = "jma_msm" if lead < 2 else "jma_gsm" if lead < 10 else "ecmwf_ifs025"
+    pressure = _value(air, start + 9, "pressure_msl_" + model, "hPa")
+    if pressure is None and model != "ecmwf_ifs025":
+        # Some JMA runs do not extend to the required 09:00 JST. Never shift
+        # the requested hour to compensate for the shorter forecast.
+        model = "ecmwf_ifs025"
+        pressure = _value(air, start + 9, "pressure_msl_" + model, "hPa")
+    if pressure is None:
+        raise ValueError(f"{arrival} 9時の八丈島の海面気圧がありません。")
+    trip = {
+        "arr": arrival.isoformat(),
+        "dep": departure.isoformat(),
+        "lead": lead,
+        "hachijo_msl_hpa": pressure,
+        "air_source": PRESSURE_SOURCES[model],
+        "points": [],
+        "route": [],
+    }
+    outbound = {}
+    for hour, site in PASSAGES:
+        index = start + hour
+        point = {"hr": hour}
+        for alias, (name, unit) in WAVES.items():
+            point["ec_" + alias] = _value(wam[site], index, name, unit)
+        height = point["ec_hs"]
+        if height is None or not point["ec_t"]:
+            raise ValueError(
+                f"{arrival} {hour}時の{ISLANDS[site]}沖の波高または周期がありません。"
+            )
+        if hour <= 9:
+            outbound[site] = height
+        if site < 3:
+            point.update(_extras(extras[site], index))
+            trip["points"].append(point)
+            tag, key = (("h", "hachijo"), ("m", "miyake"), ("k", "mikura"))[site]
+            trip[f"{tag}{hour}w"] = height
+            trip[f"{tag}{hour}d"] = point["ec_d"]
+            if hour <= 9:
+                trip[key + "_m"] = height
+                trip[key + "_s"] = point["ec_t"]
+        trip["route"].append(
+            {
+                **point,
+                "island": ISLANDS[site],
+                "north": site >= 3,
+                "leg": "往路" if hour <= 9 else "復路",
+                "change": None if hour <= 9 else round(height - outbound[site], 3),
+            }
+        )
+    # Only the original five passages enter the calibrated model.
+    trip["r_k"], trip["r_m"] = trip["k13w"], trip["m14w"]
+    trip["outmax"] = max(trip["m5w"], trip["k6w"], trip["h9w"])
+    trip["retmax"] = max(trip["r_k"], trip["r_m"])
+    trip["allmax"] = max(trip["outmax"], trip["retmax"])
+    return trip
+
+
+def fetch_ferry_weather(
+    today: date, *, session=None, allow_partial=False
+) -> list[dict]:
+    """Return JST arrival dates today+1 through today+11. Lead counts days to departure."""
+    client = session if session is not None else requests
+    start = datetime.combine(today, time.min)
+    times = [
+        (start + timedelta(hours=i)).isoformat(timespec="minutes")
+        for i in range(12 * 24)
+    ]
+    wam = _sites(
+        client,
+        MARINE,
+        OFFSHORE,
+        times,
+        models="ecmwf_wam",
+        hourly=",".join(k for k, _ in WAVES.values()),
+        cell_selection="sea",
+    )
+    (air,) = _sites(
+        client,
+        FORECAST,
+        [HACHIJO],
+        times,
+        models=",".join(PRESSURE_SOURCES),
+        hourly="pressure_msl",
+    )
+    try:
+        extras = _sites(
+            client,
+            MARINE,
+            OFFSHORE[:3],
+            times,
+            cell_selection="sea",
+            models="meteofrance_wave,meteofrance_currents",
+            hourly=",".join(k for k, _ in EXTRAS.values()),
+            wind_speed_unit="ms",
+        )
+    except (requests.RequestException, ValueError):
+        logging.getLogger(__name__).warning(
+            "風浪・うねり・海流の参考予報を取得できませんでした。"
+        )
+        extras = [None] * 3
+    trips = []
+    for lead in range(11):
+        try:
+            trips.append(_trip(today, lead, wam, air, extras))
+        except ValueError as exc:
+            if not allow_partial:
+                raise
+            logging.getLogger(__name__).warning("この着便の海況を保留します。%s", exc)
+            departure = today + timedelta(days=lead)
+            trips.append(
+                {
+                    "lead": lead,
+                    "arr": (departure + timedelta(days=1)).isoformat(),
+                    "dep": departure.isoformat(),
+                    "route": [],
+                    "hachijo_msl_hpa": None,
+                }
+            )
+    if not any(t["route"] for t in trips):
+        raise ValueError("船の海況予報が全日欠測しています。")
+    return trips

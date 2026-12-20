@@ -20,6 +20,7 @@ from flight_forecast.bigquery_storage import (
     save_prediction_publication_candidates,
     save_prediction_snapshots,
 )
+from flight_forecast.ferry import render_ferry
 from flight_forecast.forecast_archive import build_archive_days, public_archive_days
 from flight_forecast.forecast_cache import format_forecast_timestamp
 from flight_forecast.prediction_provenance import (
@@ -323,6 +324,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             page_description=DEFAULT_DESCRIPTION,
             page_heading="八丈島便 運航の目安",
             page_variant="home",
+            ferry_url="ferry/",
             asset_prefix="",
             has_date_pages=True,
             artifact_id=artifact_id,
@@ -626,11 +628,15 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             for page in flight_pages
         ]
         not_found_html = render_template("404.html")
+        ferry_html = render_ferry(current_time, f"{SITE_URL}ferry/")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / ".nojekyll").touch()
     write_search_assets(output_dir, page_urls)
     (output_dir / "index.html").write_text(add_brand_assets(html), encoding="utf-8")
+    ferry_dir = output_dir / "ferry"
+    ferry_dir.mkdir(exist_ok=True)
+    (ferry_dir / "index.html").write_text(ferry_html, encoding="utf-8")
     guide_dir = output_dir / "guide"
     guide_dir.mkdir(parents=True, exist_ok=True)
     guide_dir.joinpath("index.html").write_text(

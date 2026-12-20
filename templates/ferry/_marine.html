@@ -1,0 +1,65 @@
+{# Offshore wave information has no path into the model inputs. #}
+{% macro badges(keys, labels) -%}
+  {% if keys %}<span class="sea-badges">{% for k in keys %}<span class="sea-badge sea-badge--{{ k }}">{{ labels[k] }}</span>{% endfor %}</span>{% endif %}
+{%- endmacro %}
+
+{% macro notices(w, ferry) -%}
+  {% if w.alerts %}
+  <div class="sea-notices">
+    {% if w.high %}
+    <div>{{ badges([w.high],ferry.alert_labels) }}
+      {% if w.high == "severe" %}<span>大島・新島沖の最大は {{ w.north_label }} の {{ "%.2f"|format(w.north) }} m。警戒の目安 {{ "%.1f"|format(ferry.warning) }} m 以上です。</span>
+      {% else %}<span>{{ w.north_label }} に {{ "%.2f"|format(w.north) }} m、{{ w.south_label }} に {{ "%.2f"|format(w.south) }} m。両海域の最大波高が {{ "%.1f"|format(ferry.caution) }} m 以上です。</span>{% endif %}
+    </div>
+    {% endif %}
+    {% for p in w.rise_rows %}
+    <div>{{ badges(["rise"],ferry.alert_labels) }}<span>{{ p.island }}沖　{{ p.out }}時 {{ "%.2f"|format(p.before) }}&nbsp;m → {{ p.back }}時 {{ "%.2f"|format(p.after) }}&nbsp;m（+{{ "%.2f"|format(p.delta) }} m）</span></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{%- endmacro %}
+
+{% macro rules(ferry) %}
+<details id="ferry-alerts" class="sea-guide">
+  <summary>高波・復路急変の見方 <span>注意表示での加減点なし</span></summary>
+  <div>
+    <p>八丈島の到着日に、往路5地点・復路4地点の有義波高を比較します。大島と新島は寄港地には含めず、東方沖の通過時刻を推定しています。位置や時刻は実際の航跡と異なる場合があります。</p>
+    <dl>
+      <div><dt>{{ badges(["high"],ferry.alert_labels) }}</dt><dd>大島・新島沖と三宅島・御蔵島・八丈島沖の両方で、それぞれ往復最大が {{ ferry.caution }} m 以上。</dd></div>
+      <div><dt>{{ badges(["severe"],ferry.alert_labels) }}</dt><dd>大島・新島沖の往復最大が {{ ferry.warning }} m 以上。高波注意と重なる場合は警戒を優先します。</dd></div>
+      <div><dt>{{ badges(["rise"],ferry.alert_labels) }}</dt><dd>大島・新島・三宅島・御蔵島のうち、同じ島の沖合で復路の波高が往路より {{ ferry.rise }} m 以上高くなる予報。高波の表示と併記します。</dd></div>
+    </dl>
+    <p>このサイト独自の目安です。気象庁や東海汽船の公式発表とは別に表示します。表示がない場合も、運航や安全を保証するものではありません。</p>
+    <section class="sea-case" aria-label="過去の表示例">
+      <h4>過去の例　<span>2026年12月20日 八丈島着の欠航便</span></h4>
+      <p>前夜の東京出港前の予報を使った例です。新島沖での上昇幅が最も大きく、3地点で復路急変に該当しました。</p>
+      {{ notices(ferry.example,ferry) }}
+    </section>
+  </div>
+</details>
+{% endmacro %}
+
+{% macro route_table(d, ferry) %}
+  <h5>往復9地点の波高 <small>{{ d.arrival }} の沖合予報</small></h5>
+  {{ notices(d.sea, ferry) }}
+  <div class="ferry-conditions">
+    <div><b>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</b><span>{{ d.sea.peak_label }}</span></div>
+    <div><b>海面気圧 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa</b><span>八丈島 9時・{{ d.air_source }}</span></div>
+  </div>
+  <table class="ferry-sea-table">
+    <caption class="visually-hidden">往復9地点の有義波高、波周期、同じ島での往路からの波高の変化</caption>
+    <thead><tr><th>区間</th><th>地点</th><th>時刻</th><th>波高</th><th>周期</th><th>往路比</th></tr></thead>
+    <tbody>
+      {% for p in d.route %}
+      <tr class="{% if p.ec_hs == d.sea.max %}ferry-peak {% endif %}{% if p.hr==13 %}sea-turn{% endif %}" data-hour="{{ p.hr }}">
+        <td>{{ p.leg }}</td>
+        <th scope="row">{{ p.island }}{% if p.north %}沖{% endif %}</th><td>{{ p.hr }}時</td>
+        <td>{{ "%.2f"|format(p.ec_hs) }} m</td><td>{{ "%.2f"|format(p.ec_t) }} 秒</td>
+        <td{% if p.change is not none and p.change >= ferry.rise %} class="minus"{% endif %}>{% if p.change is none %}—{% else %}{{ "%+.2f"|format(p.change) }} m{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="ferry-caption">往路比は同じ島での「復路 − 往路」です。大島・新島は東方沖の通過予想時刻、ほかは定刻を丸めた時刻です。波高・周期は ECMWF の予報です。</p>
+  <p class="ferry-caption"><b>スコアの計算範囲</b>　三宅島・御蔵島・八丈島の往路の波高と周期、八丈島の海面気圧、3島の往復5地点の最大波高（{{ "%.2f"|format(d.allmax) }} m）です。大島・新島沖の予報と注意表示は加減点に使いません。</p>
+{% endmacro %}

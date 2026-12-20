@@ -373,6 +373,11 @@
           <a href="{{ asset_prefix }}visibility/">視程・低層雲量・降水量別の欠航傾向</a>
         </nav>
       </section>
+      {% if ferry_url|default("") %}
+        <nav class="guide-links" aria-label="三御八航路の運航目安">
+          <a class="secondary-link" href="{{ ferry_url }}">大型客船はこちら</a>
+        </nav>
+      {% endif %}
     {% endif %}
 
     <footer>
