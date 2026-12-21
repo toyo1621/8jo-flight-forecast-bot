@@ -44,18 +44,21 @@
   {% if d.pressure_used is not none %}
   <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
   {% endif %}
-  <h5>スコアの内訳 <small>学習時の平均条件と比較</small></h5>
+  <h5>スコアの内訳 <small>上限{{ max_score }}点からの減点</small></h5>
   <dl class="ferry-parts">
-    <div><dt>平均条件</dt><dd>{{ "%.1f"|format(d.avg) }}</dd></div>
-    {% for label,value in d.parts.items() %}
-    <div><dt>{{ label }}</dt><dd class="{{ 'minus' if value < 0 else 'plus' }}">{{ "%+.1f"|format(value) }}</dd></div>
+    {% for label,value in d.display_deductions.items() %}
+    <div><dt>{{ label }}</dt><dd{% if value %} class="minus"{% endif %}>{{ "−" if value else "" }}{{ "%.1f"|format(value) }}</dd></div>
     {% endfor %}
   </dl>
-  {% if d.cap_reduction > 0 %}
-  <p class="ferry-caption cap-note">表示上限 {{ max_score }} 点を適用{% if d.cap_reduction >= 0.05 %}（上限による調整 −{{ "%.1f"|format(d.cap_reduction) }} 点）{% endif %}</p>
+  {% if d.display_deductions["基準点との差"] %}
+  <p class="ferry-caption">平均的な海況に今回の好条件を反映すると基準点は{{ "%.1f"|format(max_score - d.display_deductions["基準点との差"]) }}点です。上限との差を最初に引いています。</p>
+  {% endif %}
+  {% if d.parts["海面気圧"] > 0 %}
+  <p class="ferry-caption">高めの海面気圧は、減点を抑える方向に反映しています。</p>
   {% endif %}
   <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
-    <p>学習に使った371便の各項目の平均を入力したときのスコアを出発点にしています。波高・波周期・海面気圧の3組を順に今回の予報に置き換え、スコアの変化を全6通りの順序で平均しました。波高は3島の往復最大値と一緒に置き換えます。表示は小数第1位までのため、合計に丸め誤差が生じます。</p>
+    <p>学習した371便の平均条件に、今回の波高・波周期・海面気圧のうち寄港に有利に働く条件を先に反映します。このときの点数を基準点（上限{{ max_score }}点）とし、上限との差を最初の減点とします。</p>
+    <p>残りの減点は、3項目を全6通りの順序で反映し、各段階で上限を適用した点数の下がり幅を平均したものです。波高には3島の往復最大値も含みます。端数は内訳に0.1点単位で配分します。</p>
     <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。往復最大 {{ "%.2f"|format(d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
     <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
   </details>
