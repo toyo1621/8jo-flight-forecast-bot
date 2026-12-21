@@ -4,8 +4,15 @@ from unittest.mock import patch
 import pytest
 
 from flight_forecast.app_config import JST
-from flight_forecast.ferry import HORIZON, make_board, render_ferry
+from flight_forecast.ferry import (
+    HORIZON,
+    MAX_SCORE,
+    _decision,
+    make_board,
+    render_ferry,
+)
 from flight_forecast.ferry_alerts import analyze, past_example
+from flight_forecast.ferry_history import _training_rows
 from flight_forecast.ferry_model import score_trip
 from flight_forecast.ferry_weather import ISLANDS, PASSAGES
 from flight_forecast.web_app import app
@@ -103,6 +110,8 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
         assert f'datetime="{trip["arr"]}"' in html
         start = f'data-proof="{trip["lead"]}"'
         proof = html.split(start, 1)[1].split("往復9地点", 1)[0]
+        assert "上限97.0点からの減点" in proof
+        assert "押し上げ" not in proof and "押し下げ" not in proof
         assert "計算対象の過去実績" in proof
         assert "371便中、運航285便／欠航86便" in proof
         assert "条件が近い10便" in proof
@@ -223,7 +232,10 @@ def test_high_pressure_only_uses_training_limit_without_changing_forecast():
         html = render_ferry(now, "/")
     proof = html.split('id="proof-1"', 1)[1].split("</template>", 1)[0]
     assert "判定保留" not in proof
-    assert "97.0" in proof and "−2.9" in proof
+    assert "上限97.0点からの減点" in proof
+    assert "上限による調整" not in proof and "−2.9" not in proof
+    assert "高めの海面気圧" in proof and "表示上の減点なし" in html
+    assert proof.split('class="ferry-parts">')[1].split("</dl>")[0].count("<dd>0.0</dd>") == 4
     assert "1029.8 hPa" in proof and "1029.6 hPa" in proof
     assert "運航 10" in proof and "欠航 0" in proof
 
@@ -256,3 +268,44 @@ def test_other_out_of_range_conditions_still_on_hold(conditions):
     assert row["state"] == "判定保留"
     assert row["pressure_used"] is None and row["score"] is None
     assert "history" not in row
+
+
+def test_deduction_display_totals_match_capped_scores_across_training_sample():
+    for trip in _training_rows():
+        model = score_trip(trip)
+        decision = _decision({**model, "route": [True]}, {})
+        expected = min(MAX_SCORE, 100 * (1 - model["risk"]))
+        assert decision["score"] == expected
+        amounts = decision["display_deductions"]
+        assert min(amounts.values()) >= 0
+        assert min(model["deductions"].values()) >= 0
+        assert MAX_SCORE - sum(model["deductions"].values()) == pytest.approx(expected, abs=1e-10)
+        assert sum(amounts.values()) == pytest.approx(MAX_SCORE - round(expected, 1))
+        assert decision["score_label"] == ("<0.1" if expected < 0.05 else f"{expected:.1f}")
+        if expected == MAX_SCORE:
+            assert not any(amounts.values())
+        if trip["hachijo_msl_hpa"] >= model["center"]["hachijo_msl_hpa"]:
+            assert amounts["海面気圧"] == 0
+
+
+def test_favorable_pressure_reduces_deductions_without_showing_a_bonus():
+    # 2026-12-16 arrival. The underlying model score remains 84.9.
+    model = score_trip({
+        "miyake_m": 2.5, "mikura_m": 2.72, "hachijo_m": 2.62, "allmax": 2.72,
+        "miyake_s": 7.2, "mikura_s": 7.6, "hachijo_s": 7.8, "hachijo_msl_hpa": 1023.6,
+    })
+    decision = _decision({**model, "route": [True]}, {})
+    assert model["parts"]["海面気圧"] > 0
+    assert decision["score_label"] == "84.9" and decision["short"] == "波高 −11.7点"
+    assert decision["display_deductions"] == {
+        "基準点との差": 0, "波高": 11.7, "波周期": 0.4, "海面気圧": 0,
+    }
+
+
+def test_mean_conditions_have_only_a_baseline_deduction():
+    model = score_trip(score_trip(_training_rows()[0])["center"])
+    decision = _decision({**model, "route": [True]}, {})
+    assert decision["score_label"] == "89.9"
+    assert decision["display_deductions"] == {
+        "基準点との差": 7.1, "波高": 0, "波周期": 0, "海面気圧": 0,
+    }

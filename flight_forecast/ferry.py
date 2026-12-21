@@ -16,13 +16,12 @@ from flight_forecast.ferry_alerts import (
 )
 from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
-from flight_forecast.ferry_model import score_trip
+from flight_forecast.ferry_model import MAX_SCORE, score_trip
 from flight_forecast.ferry_odpt import CANCELLED, DISPLAY_LIMIT, REVIEW, load_report
 from flight_forecast.ferry_weather import fetch_ferry_weather
 
 OFFICIAL = "https://www.tokaikisen.co.jp/schedule/#Hachijojima"
 WEEK = "月火水木金土日"
-MAX_SCORE = 97.0
 GUIDE = {"alert_labels": LABELS, "caution": CAUTION, "warning": WARNING, "rise": RISE}
 # 250 matched arrivals (2026-04-14 to 2026-12-19). Index zero is the
 # departure day, i.e. one day before arrival. Model and historical baseline.
@@ -88,6 +87,17 @@ def _notice(arrival, now, notices):
     return {}
 
 
+def _display_deductions(score, deductions):
+    """Distribute tenths by largest remainder to match the displayed score."""
+    target = round((MAX_SCORE - round(score, 1)) * 10)
+    tenths = {name: int(value * 10) for name, value in deductions.items()}
+    order = sorted(deductions, key=lambda k: deductions[k] * 10 - tenths[k], reverse=True)
+    remainder = target - sum(tenths.values())
+    for key in order[:remainder]:
+        tenths[key] += 1
+    return {name: value / 10 for name, value in tenths.items()}
+
+
 def _decision(row, notice):
     if notice.get("official"):
         return {
@@ -123,9 +133,17 @@ def _decision(row, notice):
         }
     raw = 100 * (1 - row["risk"])
     score = min(raw, MAX_SCORE)
-    parts = row["parts"]
-    label = max(parts, key=lambda k: abs(parts[k]))
-    direction = "押し上げ" if parts[label] > 0 else "押し下げ"
+    deductions = _display_deductions(score, row["deductions"])
+    label = max(deductions, key=deductions.get)
+    if not deductions[label]:
+        short = "表示上の減点なし"
+        reason = f"表示上限の{MAX_SCORE:.1f}点です。"
+    elif label == "基準点との差":
+        short = f"基準点との差 −{deductions[label]:.1f}点"
+        reason = "上限と基準点の差が減点の中で最も大きくなっています。"
+    else:
+        short = f"{label} −{deductions[label]:.1f}点"
+        reason = f"最も大きな減点は{label}です。"
     risk = "低め" if score > 80 else "注意" if score > 50 else "高め"
     return {
         "score": score,
@@ -140,8 +158,9 @@ def _decision(row, notice):
         else "△"
         if score >= 35
         else "×",
-        "short": label + f" {parts[label]:+.1f} 点",
-        "reason": f"欠航リスクは{risk}。学習時の平均条件と比べ、{label}がスコアを最も大きく{direction}ています。",
+        "display_deductions": deductions,
+        "short": short,
+        "reason": f"欠航リスクは{risk}。{reason}",
     }
 
 

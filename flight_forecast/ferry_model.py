@@ -8,6 +8,8 @@ import math
 from collections.abc import Mapping
 from itertools import permutations
 
+MAX_SCORE = 97.0
+
 # 371 arrivals from 2025-11-18 to 2026-11-29.
 _INTERCEPT = -3.0779098974878676
 _CALIBRATION = 0.8884348846199125
@@ -68,20 +70,30 @@ def _sigmoid(x):
     return value / (1 + value)
 
 
-def _score_parts(start, terms):
-    # Average the change in score across all six orders. The maximum
-    # moves with the wave heights so the combinations remain consistent.
-    weights = {
-        group: sum(terms[name] for name in names) for group, names in _GROUPS.items()
-    }
+def _score_parts(start, weights, ceiling=100.0):
+    """Average the point changes across all six orders of the three groups."""
     parts = dict.fromkeys(weights, 0.0)
+    initial = min(ceiling, 100 * _sigmoid(-start))
     for order in permutations(weights):
-        current = start
+        current, score = start, initial
         for group in order:
-            following = current + weights[group]
-            parts[group] += 100 * (_sigmoid(-following) - _sigmoid(-current)) / 6
-            current = following
+            current += weights[group]
+            following = min(ceiling, 100 * _sigmoid(-current))
+            parts[group] += (following - score) / 6
+            score = following
     return parts
+
+
+def _deductions(start, weights):
+    """Explain the capped score without feeding the breakdown back into it."""
+    # A negative log-odds change favors arrival. Apply those groups first.
+    baseline = start + sum(min(value, 0) for value in weights.values())
+    adverse = {name: max(value, 0) for name, value in weights.items()}
+    changes = _score_parts(baseline, adverse, MAX_SCORE)
+    return {
+        "基準点との差": max(0.0, MAX_SCORE - 100 * _sigmoid(-baseline)),
+        **{name: -change for name, change in changes.items()},
+    }
 
 
 def score_trip(row: Mapping[str, float]) -> dict:
@@ -106,6 +118,10 @@ def score_trip(row: Mapping[str, float]) -> dict:
         terms[key] = (value - mean) / scale * weight
 
     start = _INTERCEPT + _CALIBRATION
+    # Group the five-passage maximum with the heights before separating signs.
+    weights = {
+        group: sum(terms[name] for name in names) for group, names in _GROUPS.items()
+    }
     return {
         "risk": _sigmoid(start + sum(terms.values())),
         "extrapolate": bool(outside),
@@ -113,5 +129,6 @@ def score_trip(row: Mapping[str, float]) -> dict:
         "bounds": {k: [p[3], p[4]] for k, p in _FEATURES.items()},
         "center": {k: p[0] for k, p in _FEATURES.items()},
         "avg": 100 * _sigmoid(-start),
-        "parts": _score_parts(start, terms),
+        "parts": _score_parts(start, weights),
+        "deductions": _deductions(start, weights),
     }
