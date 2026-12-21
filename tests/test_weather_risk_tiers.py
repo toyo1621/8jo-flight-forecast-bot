@@ -1,4 +1,5 @@
 import math
+from itertools import pairwise
 
 import pytest
 
@@ -99,9 +100,9 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
         90.0, 10.0, 12.0, 20.0, 15.0, history=history(10.0, 12.0)
     )
 
-    assert result["weather_factors"] == {"wind": 0.90, "gust": 0.9875}
-    assert result["weather_factor"] == 0.88875
-    assert result["probability"] == 88.9
+    assert result["weather_factors"] == {"wind": 0.90, "gust": 0.99375}
+    assert result["weather_factor"] == 0.894375
+    assert result["probability"] == 89.4
     assert "突風注意小" in result["warning_msg"]
     assert "強風注意大" in result["warning_msg"]
 
@@ -113,7 +114,9 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
         (210, 5, 21, {"gust": 0.80, "southerly": 0.9875}, 0.79),
         (90, 6.5, 20, {"gust": 0.80, "wind": 0.975}, 0.78),
         (150, 10, 21, {"southerly": 0.80, "gust": 0.90}, 0.72),
-        (90, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
+        (90, 10, 16, {"wind": 0.90, "gust": 0.98125}, 0.883125),
+        (45, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
+        (45, 10, 12, {"wind": 0.90, "gust": 0.9875}, 0.88875),
         (150, 10, 9.99, {"southerly": 0.80}, 0.80),
         (90, 3.99, 20, {"gust": 0.80}, 0.80),
         (90, 3.99, 9.99, {}, 1.0),
@@ -147,11 +150,13 @@ def test_directional_penalties_with_severe_gusts_and_clear_visibility(speed):
 
 
 @pytest.mark.parametrize("direction", [45, 90, 150, 210])
-def test_wind_boundaries_never_raise_score_and_keep_effective_factor_product(direction):
+def test_wind_boundaries_keep_factor_product_and_only_raise_score_on_entering_relief(direction):
     results = []
-    for speed in (3.99, 4.0, 6.49, 6.5, 8.99, 9.0, 9.99, 10.0):
+    speeds = (3.99, 4.0, 6.49, 6.5, 8.99, 9.0, 9.99, 10.0)
+    gusts = (9.99, 10.0, 14.99, 15.0, 19.99, 20.0)
+    for speed in speeds:
         row = []
-        for gust in (9.99, 10.0, 14.99, 15.0, 19.99, 20.0):
+        for gust in gusts:
             rows = [{**item, "wind_direction": direction} for item in history(speed, gust)]
             result = predict_flight_probability(direction, speed, gust, 20, 15, history=rows)
             assert math.prod(result["weather_factors"].values()) == pytest.approx(
@@ -160,5 +165,15 @@ def test_wind_boundaries_never_raise_score_and_keep_effective_factor_product(dir
             row.append(result["probability"])
         results.append(row)
 
-    for scores in [*results, *zip(*results)]:
-        assert list(scores) == sorted(scores, reverse=True)
+    # Increasing gusts cannot raise the score at a fixed mean wind.
+    for scores in results:
+        assert scores == sorted(scores, reverse=True)
+    # At 90° only, raising the mean from 6.5 to 8.99 narrows the gap
+    # below 7.5 for gusts of 14.99 and 15. All other transitions must hold.
+    increases = [
+        (gust, speed, a, b)
+        for gust, scores in zip(gusts, zip(*results))
+        for speed, (a, b) in zip(speeds[1:], pairwise(scores))
+        if b > a
+    ]
+    assert increases == ([(14.99, 8.99, 93.8, 94.4), (15, 8.99, 90.2, 93.2)] if direction == 90 else [])

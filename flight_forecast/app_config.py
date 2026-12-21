@@ -1,3 +1,4 @@
+import math
 import os
 from datetime import date, timedelta, timezone
 
@@ -5,12 +6,13 @@ JST = timezone(timedelta(hours=9))
 
 HACHIJO_AIRPORT_LATITUDE = 33.115
 HACHIJO_AIRPORT_LONGITUDE = 139.782
+HACHIJO_RUNWAY_TRUE_HEADING = 69.6
 
 FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-19-visibility-southerly"
+FORECAST_CONFIG_VERSION = "2026-12-21-gust-relief"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -73,6 +75,8 @@ MODERATE_GUST_RISK_MS = 15.0
 MODERATE_GUST_PROBABILITY_MULTIPLIER = 0.925
 SEVERE_GUST_RISK_MS = 20.0
 SEVERE_GUST_PROBABILITY_MULTIPLIER = 0.8
+GUST_RELIEF_GAP_LIMIT_MS = 7.5
+GUST_RELIEF_CROSSWIND_LIMIT_MS = 10.0
 WIND_RISK_MS = 4.0
 WIND_PROBABILITY_MULTIPLIER = 0.975
 MODERATE_WIND_RISK_MS = 6.5
@@ -133,8 +137,30 @@ def southerly_visibility_overlap(visibility, southerly_level):
     )
 
 
+def is_northeast_direction(wind_direction):
+    return 30 <= wind_direction <= 60
+
+
 def is_northeast_gust(wind_direction, wind_gusts):
-    return 30 <= wind_direction <= 60 and wind_gusts >= SEVERE_GUST_RISK_MS
+    return is_northeast_direction(wind_direction) and wind_gusts >= SEVERE_GUST_RISK_MS
+
+
+def adjusted_gust_factor(factor, direction, speed, gust):
+    """Apply relief to a validated forecast before combining wind penalties."""
+    if not (
+        speed >= WIND_RISK_MS
+        and GUST_RISK_MS <= gust < SEVERE_GUST_RISK_MS
+        and 0 <= gust - speed < GUST_RELIEF_GAP_LIMIT_MS
+    ):
+        return factor
+    if is_northeast_direction(direction) or SOUTHERLY_WIND_MIN_DEGREES <= direction <= SOUTHERLY_WIND_MAX_DEGREES:
+        return factor
+
+    # Gust direction is unavailable. Use the forecast wind bearing as a proxy.
+    crosswind = gust * abs(math.sin(math.radians(direction - HACHIJO_RUNWAY_TRUE_HEADING)))
+    if crosswind < GUST_RELIEF_CROSSWIND_LIMIT_MS:
+        return round(1 - (1 - factor) * 0.5, 6)
+    return factor
 
 
 def probability_symbol(value):
