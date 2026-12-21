@@ -74,6 +74,11 @@ def _terms(weather):
     direction = weather.get("wind_direction")
     speed = weather.get("wind_speed")
     gust = weather.get("wind_gusts")
+    if "gust" in factors and valid_wind(weather):
+        adjusted = cfg.adjusted_gust_factor(factors["gust"], direction, speed, gust)
+        if adjusted != factors["gust"]:
+            groups.add("gust_relief")
+            factors["gust"] = adjusted
     level = cfg.directional_wind_level(speed) if valid_number(speed) else None
     if valid_number(direction, 360):
         if valid_number(gust) and cfg.is_northeast_gust(direction, gust):
@@ -138,7 +143,7 @@ def _replay(row):
         "no_weather": score({}),
         "strongest_wet": score(terms, strongest_wet=True),
     }
-    # Keep the original experiment anchored to the pre-2026-12-19 coefficients.
+    # Hold gust handling fixed while comparing the pre-2026-12-19 visibility and southerly terms.
     previous = terms.copy()
     visibility, south = {}, {}
     if "visibility_1" in groups:
@@ -351,7 +356,7 @@ def review(eligible, history, start, end):
 def trial_markdown(risk):
     lines = [
         "", "### 視程2km以上5km未満と南風小・中の組み合わせ（JMA）", "",
-        "旧版からの試算は視程3〜5km未満で0.95、2〜3km未満で0.90、南風は小0.975、中0.95です。",
+        "突風の補正は全案で共通です。旧版からの試算は視程3〜5km未満で0.95、2〜3km未満で0.90、南風は小0.975、中0.95です。",
         "現行では視程2〜3km未満を0.80とし、視程2〜5km未満と南風小・中が重なれば両方の旧係数を使います。",
         "直近半年のうち、案の検討に使った" + risk["trial_cutoff"] + "までと、その後を分けます。",
         "末尾の2列は旧版から現行への件数の変化です。", "",

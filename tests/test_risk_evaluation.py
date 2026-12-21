@@ -52,6 +52,32 @@ def _check_engine(weather):
     assert actual["weather_factor"] == round(risk._multiplier(risk._terms(weather)[0]), 6)
 
 
+@pytest.mark.parametrize("direction,speed,gust,raw", [
+    (90, 3.99, 10, 0.975), (90, 4, 10, 0.9875),
+    (90, 7.5, 15, 0.925), (90, 7.51, 15, 0.9625),
+    (90, 10, 10, 0.9875), (90, 10.01, 10, 0.975),
+    (69.6, 13, 19.99, 0.9625), (249.6, 13, 19.99, 0.9625), (249.6, 13, 20, 0.80),
+    (339.6, 5, 10, 0.975), (340, 5, 10, 0.9875), (340, 5, 11, 0.975),
+    (29.99, 5, 10, 0.9875), (30, 5, 10, 0.975), (60, 5, 10, 0.975), (60.01, 5, 10, 0.9875),
+    (119.99, 5, 10, 0.9875), (120, 5, 10, 0.975), (240, 5, 10, 0.975), (240.01, 5, 10, 0.9875),
+])
+def test_gust_relief_uses_unrounded_inputs_before_wind_combination(direction, speed, gust, raw):
+    weather = dict(WEATHER, wind_direction=direction, wind_speed=speed, wind_gusts=gust)
+    factors, groups = risk._terms(weather)
+    assert factors["gust"] == raw
+    assert ("gust_relief" in groups) == (raw in (0.9875, 0.9625))
+    _check_engine(weather)
+
+
+@pytest.mark.parametrize("key", ["wind_direction", "wind_speed", "wind_gusts"])
+def test_incomplete_history_does_not_qualify_for_gust_relief(key):
+    weather = dict(WEATHER, wind_direction=90, wind_speed=8, wind_gusts=15)
+    del weather[key]
+    factors, groups = risk._terms(weather)
+    assert "gust_relief" not in groups
+    assert factors.get("gust") == (None if key == "wind_gusts" else 0.925)
+
+
 def test_replay_restores_general_wind_and_preserves_typhoon_and_cap():
     morning = _review([_row()])["windows"]["morning"]
     scores = morning["scenarios"]

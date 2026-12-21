@@ -39,6 +39,7 @@ from flight_forecast.app_config import (
     VISIBILITY_RISK_KM,
     WIND_PROBABILITY_MULTIPLIER,
     WIND_RISK_MS,
+    adjusted_gust_factor,
     directional_wind_level,
     is_northeast_gust,
     southerly_visibility_overlap,
@@ -263,7 +264,7 @@ def predict_flight_probability(
         else:
             factor = GUST_PROBABILITY_MULTIPLIER
             label = "小"
-        wind_factors["gust"] = factor
+        wind_factors["gust"] = adjusted_gust_factor(factor, wind_direction, wind_speed, wind_gusts)
         is_windy = True
         warnings.append(f"突風注意{label} (予報突風: {wind_gusts} m/s)")
     if wind_speed is not None and wind_speed >= WIND_RISK_MS:

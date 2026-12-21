@@ -149,6 +149,8 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     guide_html = (tmp_path / "guide" / "index.html").read_text(encoding="utf-8")
     assert "もう一方は減点幅を半分にして掛けます" in guide_html
     assert "合成で×0.77" in guide_html
+    assert "推定最大横風が10m/s未満" in guide_html and "差が0以上7.5m/s未満" in guide_html
+    assert "小×0.9875・中×0.9625" in guide_html and "小×0.99375・中×0.98125" in guide_html
     assert "視程3km以上5km未満は小（×0.95）" in guide_html
     assert "平均風速4m/s以上を小（×0.975）" in guide_html
     assert "視程4kmで南風リスク中" in guide_html and "合わせて×0.81" in guide_html
