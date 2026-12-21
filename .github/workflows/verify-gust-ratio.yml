@@ -1,4 +1,4 @@
-name: One-time aggregate gust ratio evaluation
+name: One-time comparison of four wind corrections
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   evaluate:
-    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.created && github.run_attempt == 1
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '6d8e218db05838fd8b269fd2a5b3c0237053337a' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,4 +28,4 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
       - name: Read existing outcomes and snapshots, print aggregate metrics only
-        run: python verify_gust_ratio.py
+        run: python verify_wind.py
