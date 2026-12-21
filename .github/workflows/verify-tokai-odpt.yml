@@ -1,0 +1,289 @@
+name: Read-only Tokai Kisen ODPT check
+
+on:
+  push:
+    branches: ['verify/odpt-tokai-20261221']
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Install fixed dependencies without credentials
+        run: |
+          python3 -m venv "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --platform any --target "$RUNNER_TEMP/libs" --no-deps --require-hashes -r /dev/stdin <<'PACKAGES'
+          gtfs-realtime-bindings==1.0.0 --hash=sha256:0a9b57a103a5401895b65b6051344003b5fb213523ea4383596be017e6d67e2d
+          protobuf==6.33.6 --hash=sha256:77179e006c476e69bf8e8ce866640091ec42e1beb80b213c3900006ecfba6901
+          PACKAGES
+      - name: Test two fixed endpoints and print counts only
+        env:
+          ODPT_API_KEY: ${{ secrets.ODPT_API_KEY }}
+        run: |
+          "$RUNNER_TEMP/check/bin/python" -I -B - <<'PROBE'
+          """Read only two ODPT endpoints. Never print a URL, response body or a token."""
+
+          import csv
+          import io
+          import json
+          import os
+          import ssl
+          import sys
+          import unicodedata
+          from collections import Counter
+          from datetime import datetime, timedelta, timezone
+          from http.client import HTTPSConnection
+          from urllib.parse import quote
+          from zipfile import ZipFile
+
+          # Use only the hash-pinned wheels installed by the first step.
+          sys.path.insert(0, os.path.join(os.environ["RUNNER_TEMP"], "libs"))
+          from google.transit import gtfs_realtime_pb2 as gt
+
+          PATHS = {
+              "alerts": "/api/v4/gtfs/realtime/odpt_TokaiKisen_AllLines_alert?",
+              "timetable": "/api/v4/files/odpt/TokaiKisen/AllLines.zip?date=20261001&",
+          }
+          JST = timezone(timedelta(hours=9))
+
+
+          def fetch(label, key):
+              # Fixed HTTPS destination, no redirects, no response stored on disk.
+              conn = HTTPSConnection(
+                  "api.odpt.org", 443, timeout=25, context=ssl.create_default_context()
+              )
+              try:
+                  conn.request(
+                      "GET",
+                      PATHS[label] + "acl:consumerKey=" + quote(key, safe=""),
+                      headers={"Accept-Encoding": "identity"},
+                  )
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      return response.status, b""
+                  blob = response.read(10_000_001)
+                  if len(blob) > 10_000_000:
+                      raise ValueError("large")
+                  return response.status, blob
+              finally:
+                  conn.close()
+
+
+          def schedule(data):
+              with ZipFile(io.BytesIO(data)) as z:
+                  if sum(x.file_size for x in z.infolist()) > 50_000_000:
+                      raise ValueError("large")
+
+                  lookup = {
+                      p.rsplit("/", 1)[-1]: p
+                      for p in z.namelist()
+                      if not p.startswith("__MACOSX/")
+                  }
+
+                  def read(name):
+                      return list(
+                          csv.DictReader(
+                              io.StringIO(z.read(lookup[name + ".txt"]).decode("utf-8-sig"))
+                          )
+                      )
+
+                  stops, trip_rows, times = read("stops"), read("trips"), read("stop_times")
+              islands = {
+                  s["stop_id"]
+                  for s in stops
+                  if any(t in s["stop_name"] for t in ("八丈", "底土", "八重根"))
+              }
+              ports = {
+                  s["stop_id"]
+                  for s in stops
+                  if any(t in s["stop_name"] for t in ("竹芝", "東京"))
+              }
+              routes = {}
+              for st in times:
+                  routes.setdefault(st["trip_id"], []).append(
+                      (int(st["stop_sequence"]), st["stop_id"])
+                  )
+              outbound = set()
+              for trip, legs in routes.items():
+                  path = [s for _, s in sorted(legs)]
+                  if any(
+                      s in islands and any(t in ports for t in path[:idx])
+                      for idx, s in enumerate(path)
+                  ):
+                      outbound.add(trip)
+              numbered = {
+                  t["trip_id"]
+                  for t in trip_rows
+                  if t["trip_id"] in outbound
+                  and "3400" in unicodedata.normalize("NFKC", t.get("trip_short_name", ""))
+              }
+              print(
+                  json.dumps(
+                      {
+                          "timetable_parsed": True,
+                          "hachijo_stops": len(islands),
+                          "tokyo_stops": len(ports),
+                          "trips": len(trip_rows),
+                          "outbound_trips": len(outbound),
+                          "outbound_3400": len(numbered),
+                          "outbound_3400_in_id": sum("3400" in x for x in outbound),
+                          "outbound_overnight": sum(
+                              int((s.get("arrival_time") or "0").split(":")[0] or 0) >= 24
+                              for s in times
+                              if s["trip_id"] in outbound and s["stop_id"] in islands
+                          ),
+                      }
+                  )
+              )
+              return islands, outbound, numbered
+
+
+          def alerts(data, stops, trips, numbered):
+              f = gt.FeedMessage.FromString(data)
+              if not f.IsInitialized():
+                  raise ValueError("incomplete")
+              count = Counter()
+              today = datetime.now(JST).date()
+              yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
+              tonight = today.strftime("%Y%m%d")
+              for item in f.entity:
+                  if not item.HasField("alert") or item.is_deleted:
+                      continue
+                  a = item.alert
+                  count["alert_records"] += 1
+                  no_service = a.effect == gt.Alert.NO_SERVICE
+                  count["no_service"] += int(no_service)
+                  count["with_trip"] += int(any(s.trip.trip_id for s in a.informed_entity))
+                  count["with_stop"] += int(any(s.stop_id for s in a.informed_entity))
+                  count["with_route"] += int(any(s.route_id for s in a.informed_entity))
+                  count["with_date"] += int(any(s.trip.start_date for s in a.informed_entity))
+                  words = unicodedata.normalize(
+                      "NFKC",
+                      " ".join(
+                          v.text
+                          for t in (a.header_text, a.description_text)
+                          for v in t.translation
+                      ),
+                  )
+                  h = any(k in words for k in ("八丈", "底土", "八重根"))
+                  linked = any(s.trip.trip_id in trips for s in a.informed_entity)
+                  related = (
+                      h
+                      or linked
+                      or "3400" in words
+                      or any(s.stop_id in stops for s in a.informed_entity)
+                  )
+                  if related:
+                      count["related_alerts"] += 1
+                      count["related_no_service"] += int(no_service)
+                      count["related_trip_id"] += int(
+                          any(s.trip.trip_id for s in a.informed_entity)
+                      )
+                      count["related_start_date"] += int(
+                          any(s.trip.start_date for s in a.informed_entity)
+                      )
+                      count["related_display_period"] += int(bool(a.active_period))
+                      count["related_weather_review_text"] += int("調査" in words)
+                      count["related_cancellation_text"] += int("欠航" in words)
+                      count["related_text_includes_3400_and_hachijo"] += int(
+                          "3400" in words and h
+                      )
+                      count["related_text_includes_calendar_date"] += int(
+                          any(
+                              mark in words
+                              for dt in (today, today - timedelta(days=1))
+                              for mark in (f"{dt.month}月{dt.day}日", f"{dt.month}/{dt.day}")
+                          )
+                      )
+                      count["related_text_includes_tonight_or_last_night"] += int(
+                          "今晩" in words or "昨晩" in words or "昨夜" in words
+                      )
+                      count["related_mentions_more_than_one_island"] += int(
+                          h and ("御蔵" in words or "三宅" in words)
+                      )
+                      for label, day in [("previous_night", yesterday), ("tonight", tonight)]:
+                          refs = [
+                              s
+                              for s in a.informed_entity
+                              if s.trip.trip_id in trips
+                              and s.trip.start_date == day
+                              and (not s.stop_id or s.stop_id in stops)
+                          ]
+                          count[label + "_trip_selectors"] += len(refs)
+                          count[label + "_no_service"] += int(no_service and bool(refs))
+                          count[label + "_3400_no_service"] += int(
+                              no_service and any(s.trip.trip_id in numbered for s in refs)
+                          )
+                  count["mentions_hachijo"] += int(h)
+                  count["mentions_3400"] += int("3400" in words)
+                  count["mentions_hachijo_and_cancellation"] += int(h and "欠航" in words)
+                  count["linked_to_hachijo_stop"] += int(
+                      any(s.stop_id in stops for s in a.informed_entity)
+                  )
+                  count["linked_to_outbound_trip"] += int(
+                      any(s.trip.trip_id in trips for s in a.informed_entity)
+                  )
+                  count["dated_no_service_with_outbound_trip_and_matching_or_absent_stop"] += int(
+                      no_service
+                      and any(
+                          s.trip.trip_id in trips
+                          and s.trip.start_date
+                          and (not s.stop_id or s.stop_id in stops)
+                          for s in a.informed_entity
+                      )
+                  )
+              print(
+                  json.dumps(
+                      dict(
+                          alerts_parsed=True,
+                          full=f.header.incrementality == gt.FeedHeader.FULL_DATASET,
+                          feed_time_jst=datetime.fromtimestamp(
+                              f.header.timestamp, JST
+                          ).isoformat()
+                          if f.header.timestamp
+                          else None,
+                          entity_count=len(f.entity),
+                          **count,
+                      )
+                  )
+              )
+
+
+          def main():
+              key = os.environ.pop("ODPT_API_KEY", "").strip()
+              if not key:
+                  print("ODPT_API_KEY unavailable")
+                  return 2
+              payload = {}
+              for label in PATHS:
+                  try:
+                      code, data = fetch(label, key)
+                      print(label, "HTTP", code, "nonempty", bool(data))
+                      if data:
+                          payload[label] = data
+                  except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
+                      print(label, "request failed; detail suppressed")
+              del key
+              stops, trips, numbered = set(), set(), set()
+              ok = 0
+              if "timetable" in payload:
+                  try:
+                      stops, trips, numbered = schedule(payload["timetable"])
+                      ok += 1
+                  except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
+                      print("timetable parse failed; detail suppressed")
+              if "alerts" in payload:
+                  try:
+                      alerts(payload["alerts"], stops, trips, numbered)
+                      ok += 1
+                  except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
+                      print("alert parse failed; detail suppressed")
+              return 0 if ok == 2 else 1
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PROBE
