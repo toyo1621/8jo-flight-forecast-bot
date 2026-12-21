@@ -17,6 +17,7 @@ from flight_forecast.ferry_alerts import (
 from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
 from flight_forecast.ferry_model import score_trip
+from flight_forecast.ferry_odpt import CANCELLED, DISPLAY_LIMIT, REVIEW, load_report
 from flight_forecast.ferry_weather import fetch_ferry_weather
 
 OFFICIAL = "https://www.tokaikisen.co.jp/schedule/#Hachijojima"
@@ -58,18 +59,41 @@ def _score_label(score):
     return "<0.1" if score < 0.05 else f"{min(score, MAX_SCORE):.1f}"
 
 
-def _decision(row, now):
-    notice = CANCELLATIONS.get(row["arr"])
-    if notice and notice[1] <= now:
-        reason, confirmed = notice
+def _notice(arrival, now, notices):
+    manual = CANCELLATIONS.get(arrival)
+    if manual and manual[1] <= now:
+        reason, confirmed = manual
         return {
-            "score": None,
-            "official": "欠航発表済み",
-            "state": "欠航発表済み",
-            "badge": "東海汽船の公式発表",
             "short": reason,
             "confirmed": confirmed.strftime("%m/%d %H:%M"),
+            "official": CANCELLED,
             "reason": f"東海汽船が{reason}のため八丈島行きの欠航を発表しました。公式発表を優先し、参考スコアは表示しません。",
+        }
+    alert = notices.get(arrival)
+    if not alert:
+        return {}
+    info = {
+        "confirmed": alert.issued.strftime("%m/%d %H:%M"),
+        "odpt_until": alert.until,
+    }
+    if alert.status == REVIEW:
+        return {**info, "review": True}
+    if alert.status == CANCELLED:
+        return {
+            **info,
+            "official": CANCELLED,
+            "short": "八丈島行き欠航",
+            "reason": "東海汽船の運航情報で八丈島行きの欠航を確認したため、参考スコアは表示しません。",
+        }
+    return {}
+
+
+def _decision(row, notice):
+    if notice.get("official"):
+        return {
+            "score": None,
+            "state": CANCELLED,
+            "badge": "東海汽船の公式発表",
         }
     if not row["route"]:
         return {
@@ -121,7 +145,7 @@ def _decision(row, now):
     }
 
 
-def _row(trip, now):
+def _row(trip, now, notice):
     row = {**trip, "sea": None, "low": False, "pressure_used": None}
     inputs = trip
     if trip["route"]:
@@ -138,7 +162,8 @@ def _row(trip, now):
             model = score_trip(inputs)
             row["pressure_used"] = upper
         row.update(model, sea=sea)
-    row.update(_decision(row, now))
+    row.update(_decision(row, notice))
+    row.update(notice)
     if row["score"] is not None:
         row["history"] = similar_history(inputs)
     arrival = date.fromisoformat(trip["arr"])
@@ -158,32 +183,33 @@ def _row(trip, now):
     return row
 
 
-def _today(now, records):
+def _today(now, records, notices):
     day = now.date()
     result = {
         "arr": day.isoformat(),
         "arrival": f"{day:%m/%d}（{WEEK[day.weekday()]}）",
     }
-    notice = CANCELLATIONS.get(day.isoformat())
-    if notice and notice[1] <= now:
-        return {**result, "state": "欠航発表済み", "official": True}
+    notice = _notice(day.isoformat(), now, notices)
+    if notice.get("official"):
+        return {**result, **notice, "state": CANCELLED}
     record = records.get(day)
     if record:
         try:
             captured = datetime.fromisoformat(record["captured"]).astimezone(JST)
             return {
-                **_row(record["trip"], captured),
+                **_row(record["trip"], captured, notice),
                 "saved_at": captured.strftime("%m/%d %H:%M"),
             }
         except (TypeError, ValueError, KeyError, IndexError):
             logging.getLogger(__name__).warning("出港前の海況データが不完全です。")
-    return {**result, "state": "出港前の予報記録なし"}
+    return {**result, **notice, "state": "出港前の予報記録なし"}
 
 
-def make_board(weather, now, *, records=None):
+def make_board(weather, now, *, records=None, notices=None):
     if len(weather) != len(HORIZON):
         raise ValueError("Expected eleven ferry arrivals")
     records = records or {}
+    notices = notices or {}
     days, trips = [], []
     for lead, trip in enumerate(weather):
         arrival = now.date() + timedelta(days=lead + 1)
@@ -193,7 +219,7 @@ def make_board(weather, now, *, records=None):
             or date.fromisoformat(trip["dep"]) != arrival - timedelta(days=1)
         ):
             raise ValueError("Mismatched ferry dates")
-        row = _row(trip, now)
+        row = _row(trip, now, _notice(trip["arr"], now, notices))
         days.append(row)
         trips.append(
             {
@@ -205,7 +231,7 @@ def make_board(weather, now, *, records=None):
         "near": days[:3],
         "week": days[3:],
         "period": days[3]["day"] + "〜" + days[-1]["day"],
-        "today": _today(now, records),
+        "today": _today(now, records, notices),
         "official_url": OFFICIAL,
         "example": past_example(),
         **GUIDE,
@@ -213,12 +239,16 @@ def make_board(weather, now, *, records=None):
     return board, {"trips": trips, "fetched_at": now.isoformat()}
 
 
-def render_ferry(now, page_url, *, cache=None):
+def render_ferry(now, page_url, *, cache=None, odpt_key=""):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
     records = load_departures(now, cache)
+    report = load_report(odpt_key, now)
     context = {
         "page_url": page_url,
+        "odpt_checked": report.issued and report.issued.strftime("%m/%d %H:%M"),
+        "odpt_until": report.issued and int(report.issued.timestamp()) + DISPLAY_LIMIT,
+        "odpt_partial": report.partial,
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
@@ -227,7 +257,9 @@ def render_ferry(now, page_url, *, cache=None):
     }
     try:
         weather = fetch_ferry_weather(now.date(), allow_partial=True)
-        board, payload = make_board(weather, now, records=records)
+        board, payload = make_board(
+            weather, now, records=records, notices=report.notices
+        )
         html = render_template(
             "ferry/index.html", ferry=board, payload=payload, **context
         )
@@ -238,16 +270,21 @@ def render_ferry(now, page_url, *, cache=None):
             "大型客船の予報は取得不可。飛行機の公開を続行します。"
         )
         notices = []
-        for key, (reason, confirmed) in CANCELLATIONS.items():
-            arrival = date.fromisoformat(key)
-            if confirmed <= now and 1 <= (arrival - now.date()).days <= 11:
-                notices.append(
-                    f"{arrival:%m/%d} 八丈島着は欠航発表済み（{reason}、{confirmed:%m/%d %H:%M} 確認）。"
-                )
+        for offset in range(1, len(HORIZON) + 1):
+            arrival = now.date() + timedelta(days=offset)
+            item = _notice(arrival.isoformat(), now, report.notices)
+            if not item:
+                continue
+            status = item.get("official", REVIEW)
+            line = f"{arrival:%m/%d} 八丈島着は{status}"
+            if item.get("odpt_until"):
+                notices.append({"text": line, "odpt_until": item["odpt_until"]})
+            else:
+                notices.append(f"{line}（{item['short']}、{item['confirmed']} 確認）。")
         return render_template(
             "ferry/index.html",
             ferry=None,
-            today=_today(now, records),
+            today=_today(now, records, report.notices),
             notices=notices,
             **context,
         )

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 from datetime import datetime
 from xml.sax.saxutils import escape
@@ -634,7 +635,10 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         # independently while preserving explicit test/reference clocks.
         ferry_time = now_provider().astimezone(JST) if live_build else current_time
         ferry_html = render_ferry(
-            ferry_time, f"{SITE_URL}ferry/", cache=FERRY_CACHE if live_build else None
+            ferry_time,
+            f"{SITE_URL}ferry/",
+            cache=FERRY_CACHE if live_build else None,
+            odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)

@@ -224,6 +224,7 @@ jobs:
 
       - name: Build static forecast
         env:
+          FERRY_ODPT_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ODPT_API_KEY || '' }}
           GCP_PROJECT_ID: hachijo-flight-forecast
           BIGQUERY_DATASET: flight_forecast
           BIGQUERY_TABLE: flight_weather_logs
