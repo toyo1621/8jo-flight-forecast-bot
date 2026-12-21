@@ -8,7 +8,7 @@ permissions: {}
 
 jobs:
   check:
-    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.created && github.run_attempt == 1
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '5bdac71d9879d5f9670de55d3e763857e7dfec18' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -36,7 +36,7 @@ jobs:
           from collections import Counter
           from datetime import datetime, timedelta, timezone
           from http.client import HTTPSConnection
-          from urllib.parse import quote
+          from urllib.parse import quote, unquote, urljoin, urlsplit
           from zipfile import ZipFile
 
           # Use only the hash-pinned wheels installed by the first step.
@@ -50,26 +50,76 @@ jobs:
           JST = timezone(timedelta(hours=9))
 
 
-          def fetch(label, key):
-              # Fixed HTTPS destination, no redirects, no response stored on disk.
-              conn = HTTPSConnection(
-                  "api.odpt.org", 443, timeout=25, context=ssl.create_default_context()
-              )
+          def get(host, path):
+              conn = HTTPSConnection(host, 443, timeout=25, context=ssl.create_default_context())
               try:
-                  conn.request(
-                      "GET",
-                      PATHS[label] + "acl:consumerKey=" + quote(key, safe=""),
-                      headers={"Accept-Encoding": "identity"},
-                  )
+                  conn.request("GET", path, headers={"Accept-Encoding": "identity"})
                   response = conn.getresponse()
                   if response.status != 200:
-                      return response.status, b""
-                  blob = response.read(10_000_001)
-                  if len(blob) > 10_000_000:
-                      raise ValueError("large")
-                  return response.status, blob
+                      return response.status, b"", response.getheader("Location")
+                  data = response.read(10_000_001)
+                  if len(data) > 10_000_000:
+                      raise ValueError("size")
+                  return response.status, data, None
               finally:
                   conn.close()
+
+
+          def fetch(label, key):
+              # The ODPT key is sent only to the fixed API hostname.
+              code, body, target = get(
+                  "api.odpt.org", PATHS[label] + "acl:consumerKey=" + quote(key, safe="")
+              )
+              if label != "timetable" or code not in (301, 302, 303, 307, 308) or not target:
+                  return code, body
+              # Permit a single HTTPS download supplied by the timetable endpoint.
+              # Never print Location or send API headers, cookies or original query.
+              u = urlsplit(urljoin("https://api.odpt.org/", target))
+              host = u.hostname or ""
+              allowed = (
+                  host.endswith(
+                      (
+                          ".odpt.org",
+                          ".amazonaws.com",
+                          ".cloudfront.net",
+                          ".blob.core.windows.net",
+                          ".storage.googleapis.com",
+                      )
+                  )
+                  or host == "storage.googleapis.com"
+              )
+              decoded = unquote(unquote(target))
+              if (
+                  not allowed
+                  or u.scheme != "https"
+                  or u.username is not None
+                  or u.password is not None
+                  or u.port not in (None, 443)
+                  or key in decoded
+                  or key in target
+                  or "consumerkey" in decoded.casefold()
+              ):
+                  print("timetable redirect not allowed")
+                  return code, b""
+              status, data, _ = get(host, (u.path or "/") + ("?" + u.query if u.query else ""))
+              return status, data
+
+
+          def service_on(d, calendar, exceptions):
+              day = d.strftime("%Y%m%d")
+              active = {
+                  r["service_id"]
+                  for r in calendar
+                  if r["start_date"] <= day <= r["end_date"]
+                  and r[d.strftime("%A").lower()] == "1"
+              }
+              for change in exceptions:
+                  if change["date"] == day:
+                      if change["exception_type"] == "1":
+                          active.add(change["service_id"])
+                      elif change["exception_type"] == "2":
+                          active.discard(change["service_id"])
+              return active
 
 
           def schedule(data):
@@ -91,6 +141,8 @@ jobs:
                       )
 
                   stops, trip_rows, times = read("stops"), read("trips"), read("stop_times")
+                  cal = read("calendar") if "calendar.txt" in lookup else []
+                  ex = read("calendar_dates") if "calendar_dates.txt" in lookup else []
               islands = {
                   s["stop_id"]
                   for s in stops
@@ -120,6 +172,52 @@ jobs:
                   if t["trip_id"] in outbound
                   and "3400" in unicodedata.normalize("NFKC", t.get("trip_short_name", ""))
               }
+              active = {}
+              departures = {
+                  r["trip_id"]
+                  for r in times
+                  if r["stop_id"] in ports and (r.get("departure_time") or "")[:5] == "22:30"
+              }
+              arrivals = {
+                  r["trip_id"]
+                  for r in times
+                  if r["stop_id"] in islands and (r.get("arrival_time") or "")[:5] == "32:55"
+              }
+              trip_info = {r["trip_id"]: r for r in trip_rows}
+              today = datetime.now(JST).date()
+              for label, d in [("previous_night", today - timedelta(days=1)), ("tonight", today)]:
+                  services = service_on(d, cal, ex)
+                  active[label] = {
+                      k
+                      for k in outbound
+                      if k in trip_info and trip_info[k]["service_id"] in services
+                  }
+                  a = active[label]
+                  print(
+                      json.dumps(
+                          {
+                              "window": label,
+                              "outbound_scheduled": len(a),
+                              "short_name_3400": len(a & numbered),
+                              "departure_2230": len(a & departures),
+                              "departure_2230_arrival_0855": len(a & departures & arrivals),
+                          }
+                      )
+                  )
+              stop_groups = {
+                  s["stop_id"]: (
+                      "destination"
+                      if s["stop_id"] in islands
+                      else "origin"
+                      if s["stop_id"] in ports
+                      else "mikura"
+                      if "御蔵" in s["stop_name"]
+                      else "miyake"
+                      if "三宅" in s["stop_name"]
+                      else "other"
+                  )
+                  for s in stops
+              }
               print(
                   json.dumps(
                       {
@@ -138,10 +236,21 @@ jobs:
                       }
                   )
               )
-              return islands, outbound, numbered
+              return (
+                  islands,
+                  outbound,
+                  numbered,
+                  active,
+                  stop_groups,
+                  set(trip_info),
+                  departures,
+                  arrivals,
+              )
 
 
-          def alerts(data, stops, trips, numbered):
+          def alerts(
+              data, stops, trips, numbered, active, stop_groups, all_ids, departures, arrivals
+          ):
               f = gt.FeedMessage.FromString(data)
               if not f.IsInitialized():
                   raise ValueError("incomplete")
@@ -170,6 +279,43 @@ jobs:
                   )
                   h = any(k in words for k in ("八丈", "底土", "八重根"))
                   linked = any(s.trip.trip_id in trips for s in a.informed_entity)
+                  count["known_trip_id"] += int(
+                      any(x.trip.trip_id in all_ids for x in a.informed_entity)
+                  )
+                  count["has_3400_in_trip_id"] += int(
+                      any("3400" in x.trip.trip_id for x in a.informed_entity)
+                  )
+                  for label, day in [("previous_night", yesterday), ("tonight", tonight)]:
+                      dated = [x for x in a.informed_entity if x.trip.start_date == day]
+                      count[label + "_alerts_all_routes"] += int(bool(dated))
+                      count[label + "_hachijo_text"] += int(h and bool(dated))
+                      count[label + "_hachijo_review_text"] += int(
+                          h and bool(dated) and "調査" in words
+                      )
+                      for sel in dated:
+                          tid = sel.trip.trip_id
+                          if tid not in trips:
+                              continue
+                          area = stop_groups.get(
+                              sel.stop_id, "unknown" if sel.stop_id else "all_stops"
+                          )
+                          effect = (
+                              "no_service"
+                              if no_service
+                              else "review"
+                              if "調査" in words
+                              else "other"
+                          )
+                          count[f"{label}_{effect}_{area}_selectors"] += 1
+                          if tid in active.get(label, set()) and area in (
+                              "all_stops",
+                              "destination",
+                          ):
+                              count[f"{label}_{effect}_scheduled"] += 1
+                              if tid in departures and tid in arrivals:
+                                  count[f"{label}_{effect}_scheduled_2230_to_0855"] += 1
+                              if tid in numbered:
+                                  count[f"{label}_{effect}_scheduled_short_name_3400"] += 1
                   related = (
                       h
                       or linked
@@ -267,17 +413,17 @@ jobs:
                   except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
                       print(label, "request failed; detail suppressed")
               del key
-              stops, trips, numbered = set(), set(), set()
+              match_data = (set(), set(), set(), {}, {}, set(), set(), set())
               ok = 0
               if "timetable" in payload:
                   try:
-                      stops, trips, numbered = schedule(payload["timetable"])
+                      match_data = schedule(payload["timetable"])
                       ok += 1
                   except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
                       print("timetable parse failed; detail suppressed")
               if "alerts" in payload:
                   try:
-                      alerts(payload["alerts"], stops, trips, numbered)
+                      alerts(payload["alerts"], *match_data)
                       ok += 1
                   except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
                       print("alert parse failed; detail suppressed")
