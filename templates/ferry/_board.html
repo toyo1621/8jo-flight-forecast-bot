@@ -1,32 +1,44 @@
 {% import "ferry/_history.html" as hist %}
 {% import "ferry/_marine.html" as marine %}
 {# Flight styles are shared. Ferry scores and labels are supplied by the ferry view model. #}
+{% macro expiry(d, apply=true) -%}
+  {% if apply and d.odpt_until %} data-odpt-until="{{ d.odpt_until }}"{% endif %}
+{%- endmacro %}
+
+{% macro review(d) -%}
+  {% if d.review %}<span class="ferry-review sea-badge sea-badge--high"{{ expiry(d) }}>天候調査中</span>{% endif %}
+{%- endmacro %}
+
 {% macro result(d, compact=false) %}
+  {% if not compact %}
+    <p class="forecast-tile__label{% if d.official %} ferry-release{% endif %}"{{ expiry(d, d.official) }}>{{ d.badge if d.score is none else '運航参考スコア' }} {{ review(d) }}</p>
+  {% endif %}
   {% if d.score is not none %}
     {% if compact %}
       <span class="week-value{% if d.low %} week-value--low{% endif %}"><span class="week-symbol{% if d.symbol == '△' %} score-symbol--caution{% endif %}">{{ d.symbol }}</span>{{ d.score_label }}</span>
     {% else %}
-      <p class="forecast-tile__label">運航参考スコア</p>
       <p class="forecast-tile__score score-value"><span class="probability-symbol{% if d.symbol == '△' %} score-symbol--caution{% endif %}">{{ d.symbol }}</span><strong>{{ d.score_label }}</strong><span class="score-unit">/ 100</span></p>
     {% endif %}
   {% elif compact %}
-    <span class="week-value week-value--muted"><span class="week-status">{{ d.state }}</span></span>
+    <span class="week-value week-value--muted"><span class="week-status{% if d.official %} ferry-cancel{% endif %}"{{ expiry(d, d.official) }}>{{ d.state }}</span></span>
   {% else %}
-    <p class="forecast-tile__label">{{ d.badge }}</p>
-    <p class="forecast-tile__empty{% if d.official %} ferry-cancel{% endif %}">{{ d.state }}</p>
+    <p class="forecast-tile__empty{% if d.official %} ferry-cancel{% endif %}"{{ expiry(d, d.official) }}>{{ d.state }}</p>
   {% endif %}
 {% endmacro %}
 
 {% macro proof(d) %}
 <div class="ferry-proof" data-proof="{{ 'today' if d.saved_at else d.lead }}">
   <h4>{{ d.arrival }} 八丈島着</h4>
+  {% if d.review %}
+  <p class="ferry-review ferry-review-note"{{ expiry(d) }}>天候調査中　<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% if d.score is not none %}　調査状況はスコアに反映していません。{% endif %}</p>
+  {% endif %}
   <div class="ferry-decision">
     {% if d.score is not none %}
     <strong class="{{ 'minus' if d.low else 'plus' }}">{{ d.symbol }} {{ d.score_label }} <small>/ 100</small></strong>
     {% else %}
-    <strong class="{{ 'minus' if d.official else 'quiet' }}">{{ d.state }}</strong>
+    <strong class="{{ 'minus ferry-cancel' if d.official else 'quiet' }}"{{ expiry(d, d.official) }}>{{ d.state }}</strong>
     {% endif %}
-    <p>{{ d.reason }}{% if d.official %} <a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% endif %}</p>
+    <p{% if d.official %} class="ferry-release"{{ expiry(d) }}{% endif %}>{{ d.reason }}{% if d.official %} <a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% endif %}</p>
   </div>
   {% if d.score is not none %}
   {% if d.pressure_used is not none %}
@@ -59,7 +71,7 @@
 {% macro current_arrival(d) %}
 <div id="arrival-notice" data-arrival="{{ d.arr }}" class="ferry-today{% if d.official %} ferry-today--cancelled{% endif %}">
   {% if d.saved_at %}<details id="ferry-{{ d.arr }}"><summary>{% else %}<div id="ferry-{{ d.arr }}" class="ferry-today-summary">{% endif %}
-    <span><b>今日</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time> 八丈島着</span>
+    <span><b>今日</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time> 八丈島着 {{ review(d) }}</span>
     {% if d.saved_at %}
       <span>{{ result(d,true) }}<small>出港前 {{ d.saved_at }} の予報</small></span>
       <span class="today-open">根拠</span>
@@ -67,7 +79,7 @@
     {{ proof(d) }}
     </details>
     {% else %}
-      <strong>{{ d.state }}</strong>
+      <strong{% if d.official %} class="ferry-cancel"{{ expiry(d) }}{% endif %}>{{ d.state }}</strong>
     </div>
     {% endif %}
 </div>
@@ -98,7 +110,7 @@
             {% if d.route %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
           </div>
           <div class="forecast-tile__footer">
-            <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{{ d.short }} {% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
+            <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{% if d.official %}<span class="ferry-release"{{ expiry(d) }}>{{ d.short }}</span>{% else %}{{ d.short }}{% endif %} {% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
             <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-show="{{ d.lead }}" aria-label="{{ d.day }} 八丈島着の根拠と詳細">根拠・詳細</button>
           </div>
           <noscript><details class="ferry-nojs"><summary>根拠・詳細</summary>{{ proof(d) }}</details></noscript>
@@ -120,7 +132,7 @@
     <details class="week-day" id="ferry-{{ d.arr }}">
       <summary class="week-grid">
         <time datetime="{{ d.arr }}">{{ d.day }}<small>（{{ d.weekday }}）</small></time>
-        <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
+        <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{{ review(d) }}{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
         {% if d.route %}
         {% for v in [d.route[0].ec_hs,d.route[1].ec_hs,d.m5w,d.k6w,d.h9w,d.sea.max] %}
         <span class="ferry-wave{% if loop.index < 5 %} wide{% endif %}{% if loop.index < 3 %} coastal{% endif %}{% if loop.last %} peak{% endif %}"><span class="visually-hidden">{{ ['大島沖','新島沖','三宅島','御蔵島','八丈島','9地点最大'][loop.index0] }}の波高 </span>{{ "%.2f"|format(v) }}<span class="visually-hidden"> メートル</span></span>

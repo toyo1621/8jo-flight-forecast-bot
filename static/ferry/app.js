@@ -135,6 +135,19 @@ function route(){
  }
 }
 function dateLabels(){
+ const now=Date.now()
+ // A detail dialog clones a template, which is outside the live DOM.
+ // Expire both copies even when a page stays open through a status change.
+ for(const root of [app,...all('template').map(t=>t.content)]){
+  for(const el of root.querySelectorAll('[data-odpt-until]')){
+   if(now < Number(el.dataset.odptUntil)*1000)continue
+   if(el.matches('.ferry-release, .ferry-review'))el.hidden=true
+   else el.textContent='運航状況は公式でご確認ください'
+   el.closest('.forecast-tile--cancelled')?.classList.remove('forecast-tile--cancelled')
+   el.closest('.ferry-today--cancelled')?.classList.remove('ferry-today--cancelled')
+   el.removeAttribute('data-odpt-until')
+  }
+ }
  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
  const notice=$('arrival-notice')
  if(notice)notice.hidden=today!==notice.dataset.arrival

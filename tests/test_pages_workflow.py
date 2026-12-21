@@ -63,6 +63,14 @@ def test_scheduled_pages_refresh_keeps_full_quality_checks_out_of_the_hot_path()
     assert "python -m flight_forecast.data_quality" in workflow
 
 
+def test_ferry_key_is_limited_to_static_build_on_main():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    step = workflow.split("      - name: Build static forecast", 1)[1].split("      - name:", 1)[0]
+    assert workflow.count("secrets.ODPT_API_KEY") == 1
+    assert "FERRY_ODPT_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ODPT_API_KEY || '' }}" in step
+    assert "run: python -m flight_forecast.build_static" in step
+
+
 def test_pages_artifacts_are_retained_for_thirty_days():
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
