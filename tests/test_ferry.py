@@ -11,9 +11,10 @@ from flight_forecast.ferry import (
     make_board,
     render_ferry,
 )
-from flight_forecast.ferry_alerts import analyze, past_example
+from flight_forecast.ferry_alerts import analyze, past_example, yaene_advisory
 from flight_forecast.ferry_history import _training_rows
 from flight_forecast.ferry_model import score_trip
+from flight_forecast.ferry_odpt import CANCELLED, REVIEW, Notice, Report
 from flight_forecast.ferry_weather import ISLANDS, PASSAGES
 from flight_forecast.web_app import app
 
@@ -73,6 +74,82 @@ def weather(today):
 )
 def test_alerts_use_area_peaks_and_paired_increases(heights, expected):
     assert analyze(route(heights))["alerts"] == expected
+
+
+@pytest.mark.parametrize(
+    ("height", "direction", "expected"),
+    [
+        (2.49, 45, False),
+        (2.50, 0, True),
+        (2.50, 89.9, True),
+        (3.00, 90, False),
+        (3.58, 68, True),
+        (3.00, 359, False),
+        (3.00, 360, True),
+        (3.00, None, False),
+    ],
+)
+def test_yaene_uses_only_hachijo_at_nine(height, direction, expected):
+    points = route({3: 4, 9: height, 14: 5})
+    for point in points:
+        point["ec_d"] = direction if point["hr"] == 9 else 45
+    hint = yaene_advisory(points)
+    assert (hint is not None) is expected
+    if expected:
+        assert hint == {"height": height, "direction": direction % 360}
+
+
+def test_yaene_is_for_upcoming_cards_only_and_does_not_change_scores(tmp_path):
+    now = datetime(2026, 12, 31, 12, tzinfo=JST)
+    rows = weather(now.date())
+    for trip in rows:
+        trip.update(route=route({9: 3.2}), h9w=3.2, hachijo_m=3.2, allmax=3.2)
+    baseline, _ = make_board(rows, now)
+    for trip in rows:
+        next(p for p in trip["route"] if p["hr"] == 9)["ec_d"] = 70
+    board, _ = make_board(rows, now)
+    for before, after in zip(baseline["near"], board["near"], strict=True):
+        assert before["yaene"] is None and after["yaene"]
+        for key in ("score", "symbol", "risk", "display_deductions", "sea"):
+            assert before[key] == after[key]
+    assert all(not row.get("yaene") for row in board["week"])
+    cache = tmp_path / "ferry.json"
+    with app.app_context(), patch("flight_forecast.ferry.fetch_ferry_weather") as fetch:
+        fetch.return_value = rows
+        html = render_ferry(now, "/", cache=cache)
+        assert html.count("八重根港入港の可能性あり") == 3
+        assert "波向70°、波高3.20 m" in html
+        assert "八重根港" not in html.split('class="forecast-week"', 1)[1]
+        tomorrow = now + timedelta(days=1)
+        fetch.return_value = weather(tomorrow.date())
+        saved = render_ferry(tomorrow, "/", cache=cache)
+        assert 'data-proof="today"' in saved and "八重根港" not in saved
+
+
+def test_yaene_respects_cancellations_and_coexists_with_review():
+    now = datetime(2026, 12, 20, 16, tzinfo=JST)
+    rows = weather(now.date())
+    for trip in rows[:3]:
+        trip.update(route=route({9: 4}), h9w=4, hachijo_m=4, allmax=4)
+        next(p for p in trip["route"] if p["hr"] == 9)["ec_d"] = 30
+    until = int(now.timestamp()) + 3600
+    notices = {
+        rows[1]["arr"]: Notice(CANCELLED, now, until),
+        rows[2]["arr"]: Notice(REVIEW, now, until),
+    }
+    board, _ = make_board(rows, now, notices=notices)
+    manual, official, review = board["near"]
+    assert not manual.get("yaene") and not official.get("yaene")
+    assert review["review"] and review["low"] and review["yaene"]
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.load_report", return_value=Report(notices, now)),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+    ):
+        html = render_ferry(now, "/")
+    assert html.count("八重根港入港の可能性あり") == 1
+    assert "八重根港" not in html.split('id="ferry-2026-12-23"', 1)[0]
+    assert "天候調査中" in html and 'data-yaene-arrival="2026-12-23"' in html
 
 
 def test_history_example():

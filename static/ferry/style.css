@@ -148,6 +148,8 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .sea-badge--high{color:#ffdb9a;background:#352d20;border-color:#826332}
 #ferry-app .sea-badge--severe{color:#ffb39c;background:#3c2524;border-color:#935242}
 #ferry-app .sea-badge--rise{color:#cec7ff;background:#292845;border-color:#655a96}
+#ferry-app .yaene-badge{grid-column:1/-1;justify-self:start;white-space:normal}
+#ferry-app .ferry-proof .ferry-notice{margin:12px 0;font-size:.83rem}
 #ferry-app .forecast-tile__footer p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 #ferry-app .sea-notices{display:grid;gap:6px;font-size:.83rem;line-height:1.6;color:#deedf4;margin:8px 0 12px}
 #ferry-app .sea-notices>div,#ferry-app .sea-guide dl>div{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:10px}
