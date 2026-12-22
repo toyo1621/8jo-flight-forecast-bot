@@ -7,7 +7,7 @@ import pytest
 
 from flight_forecast import ferry_history
 from flight_forecast.ferry_history import similar_history
-from flight_forecast.ferry_model import _FEATURES
+from flight_forecast.ferry_model import _FEATURES, _OUTWARD_FEATURES, outward_max
 
 FORECAST = {
     "arr": "2026-12-26",
@@ -94,3 +94,21 @@ def test_training_data_loaded_once_and_protected_from_mutation():
     similar_history(FORECAST)["examples"][0]["arr"] = "2026-01-01"
     assert similar_history(FORECAST)["examples"][0]["arr"] == "2026-05-01"
     assert ferry_history._training_rows.cache_info().misses == 1
+
+
+def test_outward_history_uses_the_fitted_three_point_maximum():
+    past = ferry_history._training_rows()
+    heights = [outward_max(r) for r in past]
+    center, scale, _, low, high = _OUTWARD_FEATURES["outmax"]
+    assert (mean(heights), pstdev(heights), min(heights), max(heights)) == pytest.approx(
+        (center, scale, low, high), abs=1e-12
+    )
+    original = similar_history(FORECAST)
+    result = similar_history(FORECAST, outward=True)
+    assert result == similar_history({**FORECAST, "allmax": 7.0}, outward=True)
+    assert all(r["outmax"] == outward_max(r) for r in result["examples"])
+    assert [r["arr"] for r in result["examples"]] != [
+        r["arr"] for r in original["examples"]
+    ]
+    assert similar_history(FORECAST) == original
+    assert all("outmax" not in r for r in past)

@@ -84,3 +84,51 @@ def test_bad_or_missing_weather_fails_instead_of_producing_a_score(bad):
         row["allmax"] = bad
     with pytest.raises(ValueError, match="allmax"):
         score_trip(row)
+
+
+# Forecasts saved on December 22 for arrivals on December 26–28.
+@pytest.mark.parametrize(
+    "days, values, expected, outward",
+    [
+        (4, (2.84, 3.1, 2.84, 6.1, 6.05, 6.7, 1007.6, 3.88), 0.9815655589838198, False),
+        (5, (2.86, 3.06, 2.74, 7.6, 7.2, 7.4, 1015.4, 3.2), 0.7868637558315409, False),
+        (6, (2.2, 2.2, 1.86, 6.7, 6.5, 6.7, 1022.8, 2.2), 0.04207338190097201, True),
+    ],
+)
+def test_dual_forecast_keeps_higher_risk_and_matching_deductions(
+    days, values, expected, outward
+):
+    row = dict(zip(FIELDS, values, strict=True))
+    original = score_trip(row)
+    result = score_trip(row, days_to_arrival=days)
+    assert tuple(row.values()) == values
+    assert result["dual"] is True
+    assert result["outward"] is outward
+    assert result["risk"] == pytest.approx(expected, abs=1e-12)
+    assert result["risk"] >= original["risk"]
+    assert 97 - sum(result["deductions"].values()) == pytest.approx(
+        min(97, 100 * (1 - expected)), abs=1e-10
+    )
+
+
+def test_return_waves_affect_only_the_round_trip_model():
+    row = dict(zip(FIELDS, (2.2, 2.2, 1.86, 6.7, 6.5, 6.7, 1022.8, 2.3), strict=True))
+    for days in (4, 5, 6):
+        result = score_trip(row, days_to_arrival=days)
+        assert result["risk"] == pytest.approx(0.04207338190097201, abs=1e-12)
+    rough = {**row, "allmax": 4.0}
+    assert score_trip(rough, days_to_arrival=5)["risk"] == score_trip(rough)["risk"]
+
+
+@pytest.mark.parametrize("days", [0, 1, 2, 3, 7, 8, 9, 10, 11])
+def test_other_horizons_keep_original_result(days):
+    row = inputs(1)
+    assert score_trip(row, days_to_arrival=days) == score_trip(row)
+
+
+def test_dual_forecast_requires_both_models_in_range():
+    # The original five-passage maximum can be valid when the outbound
+    # maximum is below the outbound training minimum of 0.88 m.
+    calm = {**inputs(1), "miyake_m": 0.8, "mikura_m": 0.8, "hachijo_m": 0.87}
+    for row in (calm, inputs(2), {**inputs(1), "allmax": 9.0}):
+        assert score_trip(row, days_to_arrival=4) == score_trip(row)

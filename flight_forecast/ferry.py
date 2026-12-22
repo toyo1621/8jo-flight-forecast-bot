@@ -30,9 +30,9 @@ HORIZON = (
     (0.048579109, 0.188580401),
     (0.054910461, 0.188677380),
     (0.076073553, 0.188587275),
-    (0.107826521, 0.188612574),
-    (0.111368336, 0.188495372),
-    (0.118817218, 0.188343173),
+    (0.103771540, 0.188612574),
+    (0.108476983, 0.188495372),
+    (0.110683986, 0.188343173),
     (0.154485976, 0.188413070),
     (0.187230448, 0.188441343),
     (0.205325474, 0.188346598),
@@ -172,20 +172,21 @@ def _row(trip, now, notice):
         sea = analyze(trip["route"])
         if sea["south"] != trip["allmax"]:
             raise ValueError("The five original passages must be used for scoring")
-        model = score_trip(trip)
+        days_to_arrival = trip["lead"] + 1
+        model = score_trip(trip, days_to_arrival=days_to_arrival)
         pressure = "hachijo_msl_hpa"
         upper = model["bounds"][pressure][1]
         # Limit the effect of unusually high pressure to its training maximum.
         # Low-pressure and other out-of-range conditions remain on hold.
         if model["outside"] == [pressure] and trip[pressure] > upper:
             inputs = {**trip, pressure: upper}
-            model = score_trip(inputs)
+            model = score_trip(inputs, days_to_arrival=days_to_arrival)
             row["pressure_used"] = upper
         row.update(model, sea=sea)
     row.update(_decision(row, notice))
     row.update(notice)
     if row["score"] is not None:
-        row["history"] = similar_history(inputs)
+        row["history"] = similar_history(inputs, outward=row.get("outward", False))
     arrival = date.fromisoformat(trip["arr"])
     day = arrival.strftime("%m/%d")
     weekday = WEEK[arrival.weekday()]

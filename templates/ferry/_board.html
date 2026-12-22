@@ -50,6 +50,9 @@
   {% if d.pressure_used is not none %}
   <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
   {% endif %}
+  {% if d.dual %}
+  <p class="ferry-caption">到着{{ d.lead+1 }}日前は、往復と往路のみの2通りで比較し、欠航リスクが高い方を使います。今回は<strong>{{ '往路のみ' if d.outward else '往復' }}のモデル</strong>を採用しました。</p>
+  {% endif %}
   <h5>スコアの内訳 <small>上限{{ max_score }}点からの減点</small></h5>
   <dl class="ferry-parts">
     {% for label,value in d.display_deductions.items() %}
@@ -64,15 +67,15 @@
   {% endif %}
   <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
     <p>学習した371便の平均条件に、今回の波高・波周期・海面気圧のうち寄港に有利に働く条件を先に反映します。このときの点数を基準点（上限{{ max_score }}点）とし、上限との差を最初の減点とします。</p>
-    <p>残りの減点は、3項目を全6通りの順序で反映し、各段階で上限を適用した点数の下がり幅を平均したものです。波高には3島の往復最大値も含みます。端数は内訳に0.1点単位で配分します。</p>
-    <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。往復最大 {{ "%.2f"|format(d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
+    <p>残りの減点は、3項目を全6通りの順序で反映し、各段階で上限を適用した点数の下がり幅を平均したものです。波高には3島の{{ '往路' if d.outward else '往復' }}最大値も含みます。端数は内訳に0.1点単位で配分します。</p>
+    <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。{{ '往路' if d.outward else '往復' }}最大 {{ "%.2f"|format(d.center.outmax if d.outward else d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
     <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
   </details>
   {% endif %}
   {% if d.history %}{{ hist.past_results(d.history) }}{% endif %}
   {% if d.route %}{{ marine.route_table(d, guide) }}{% endif %}
   {% if d.route and not d.official %}
-  <p class="ferry-caption">到着{{ d.lead+1 }}日前の検証（250便）で、基本モデルのブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
+  <p class="ferry-caption">到着{{ d.lead+1 }}日前の検証（250便）で、ブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
   {% endif %}
 </div>
 {% endmacro %}
