@@ -386,3 +386,46 @@ def test_mean_conditions_have_only_a_baseline_deduction():
     assert decision["display_deductions"] == {
         "基準点との差": 7.1, "波高": 0, "波周期": 0, "海面気圧": 0,
     }
+
+
+def test_dual_model_applies_by_arrival_day_and_keeps_actual_sea_data():
+    now = datetime(2026, 12, 29, 9, tzinfo=JST)
+    rows = weather(now.date())
+    rows[4].update(route=route({13: 4.0}), allmax=4.0)
+    rows[5]["hachijo_msl_hpa"] = 1030.0
+    board, data = make_board(rows, now)
+    days = board["near"] + board["week"]
+    assert [d["arr"] for d in days if d.get("dual")] == [
+        "2027-01-02", "2027-01-03", "2027-01-04",
+    ]
+    assert [d["outward"] for d in days[3:6]] == [True, False, True]
+    assert days[4]["allmax"] == data["trips"][4]["sea"]["south"] == 4.0
+    assert days[5]["pressure_used"] == 1029.6
+    assert days[5]["risk"] == score_trip(
+        {**rows[5], "hachijo_msl_hpa": 1029.6}, days_to_arrival=6
+    )["risk"]
+    assert days[3]["score"] < days[2]["score"] == days[6]["score"]
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+    ):
+        html = render_ferry(now, "/")
+    assert html.count("往復と往路のみの2通り") == 3
+    assert html.count("往路のみのモデル</strong>") == 2
+    assert html.count("往路最大 2.25 m") == 2
+    assert html.count("往路3地点の最大値です。") == 2
+    for expected in ("0.10377", "0.10848", "0.11068"):
+        assert html.count(expected) == 2
+
+
+def test_dual_window_keeps_cancelled_and_incomplete_forecasts_hidden():
+    now = datetime(2026, 12, 17, 9, tzinfo=JST)
+    rows = weather(now.date())
+    rows[3]["hachijo_s"] = 14.0
+    rows[4]["route"] = []
+    notice = Notice(CANCELLED, now, int(now.timestamp()) + 3600)
+    notices = {rows[5]["arr"]: notice}
+    board, _ = make_board(rows, now, notices=notices)
+    week = board["week"][:3]
+    assert [d["state"] for d in week] == ["判定保留", "予報なし", CANCELLED]
+    assert all(d["score"] is None and "history" not in d for d in week)

@@ -1,4 +1,4 @@
-"""Frozen December 2026 model for the Tokyo to Hachijojima ferry.
+"""Frozen December 2026 models for the Tokyo to Hachijojima ferry.
 
 The logistic regression predicts a missed arrival. The intercept correction
 was estimated using predictions from prior months. Input times are in JST.
@@ -55,11 +55,35 @@ _FEATURES = {
     "allmax": (2.3670619946091644, 1.0570368714662455, 2.008461424794627, 0.9, 8.86),
 }
 
-_GROUPS = {
-    "波高": ("miyake_m", "mikura_m", "hachijo_m", "allmax"),
-    "波周期": ("miyake_s", "mikura_s", "hachijo_s"),
-    "海面気圧": ("hachijo_msl_hpa",),
+# Refit on the same arrivals using the outward maximum. Only the seven
+# shared inputs keep their training means, scales and observed ranges.
+_OUTWARD_INTERCEPT = -2.9159745049793213
+_OUTWARD_CALIBRATION = 0.858549641186219
+_OUTWARD_WEIGHTS = {
+    "miyake_m": 0.6285524799697179,
+    "mikura_m": 0.11631156110581274,
+    "hachijo_m": 1.2046993355641056,
+    "miyake_s": -0.02645204759270177,
+    "mikura_s": 0.7714902626235814,
+    "hachijo_s": -1.2070628576190978,
+    "hachijo_msl_hpa": -1.1068187997016832,
 }
+_OUTWARD_FEATURES = {
+    key: (*_FEATURES[key][:2], weight, *_FEATURES[key][3:])
+    for key, weight in _OUTWARD_WEIGHTS.items()
+}
+_OUTWARD_FEATURES["outmax"] = (
+    2.2473854447439354,
+    0.9757957066598795,
+    1.7430000236508325,
+    0.88,
+    7.44,
+)
+
+
+def outward_max(row):
+    """The three outward calls, also available in the training CSV."""
+    return max(row["miyake_m"], row["mikura_m"], row["hachijo_m"])
 
 
 def _sigmoid(x):
@@ -96,16 +120,10 @@ def _deductions(start, weights):
     }
 
 
-def score_trip(row: Mapping[str, float]) -> dict:
-    """Calculate raw cancellation risk, range flags and score contributions.
-
-    allmax must use Miyake (5, 14), Mikura (6, 13) and Hachijo (9) only.
-    Oshima and Niijima are used for alerts separately. The caller decides
-    whether to show a score when outside the training range.
-    """
+def _score(row, features, start, peak):
     terms = {}
     outside = []
-    for key, (mean, scale, weight, lower, upper) in _FEATURES.items():
+    for key, (mean, scale, weight, lower, upper) in features.items():
         value = row.get(key)
         if (
             isinstance(value, bool)
@@ -117,18 +135,42 @@ def score_trip(row: Mapping[str, float]) -> dict:
             outside.append(key)
         terms[key] = (value - mean) / scale * weight
 
-    start = _INTERCEPT + _CALIBRATION
-    # Group the five-passage maximum with the heights before separating signs.
     weights = {
-        group: sum(terms[name] for name in names) for group, names in _GROUPS.items()
+        "波高": sum(terms[k] for k in ("miyake_m", "mikura_m", "hachijo_m", peak)),
+        "波周期": sum(terms[k] for k in ("miyake_s", "mikura_s", "hachijo_s")),
+        "海面気圧": terms["hachijo_msl_hpa"],
     }
     return {
         "risk": _sigmoid(start + sum(terms.values())),
         "extrapolate": bool(outside),
         "outside": outside,
-        "bounds": {k: [p[3], p[4]] for k, p in _FEATURES.items()},
-        "center": {k: p[0] for k, p in _FEATURES.items()},
+        "bounds": {k: [p[3], p[4]] for k, p in features.items()},
+        "center": {k: p[0] for k, p in features.items()},
         "avg": 100 * _sigmoid(-start),
         "parts": _score_parts(start, weights),
         "deductions": _deductions(start, weights),
     }
+
+
+def score_trip(row: Mapping[str, float], *, days_to_arrival: int = 1) -> dict:
+    """Keep the higher raw risk 4–6 days before arrival, before capping.
+
+    allmax remains the maximum over the five original passages. Preserve the
+    original range flags so the caller can cap high pressure or withhold a score.
+    """
+    both = _score(row, _FEATURES, _INTERCEPT + _CALIBRATION, "allmax")
+    if days_to_arrival not in (4, 5, 6) or both["extrapolate"]:
+        return both
+
+    peak = outward_max(row)
+    outward = _score(
+        {**row, "outmax": peak},
+        _OUTWARD_FEATURES,
+        _OUTWARD_INTERCEPT + _OUTWARD_CALIBRATION,
+        "outmax",
+    )
+    if outward["extrapolate"]:
+        return both
+    use_outward = outward["risk"] > both["risk"]
+    selected = outward if use_outward else both
+    return {**selected, "dual": True, "outward": use_outward, "outmax": peak}

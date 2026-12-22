@@ -6,7 +6,7 @@ from functools import cache
 from math import fsum
 from pathlib import Path
 
-from flight_forecast.ferry_model import _FEATURES
+from flight_forecast.ferry_model import _FEATURES, _OUTWARD_FEATURES, outward_max
 
 
 @cache
@@ -24,15 +24,19 @@ def _training_rows():
         )
 
 
-def similar_history(row):
+def similar_history(row, *, outward=False):
     """Describe up to ten earlier arrivals. The examples do not set the score."""
     eligible = [past for past in _training_rows() if past["arr"] < row["arr"]]
+    features = _OUTWARD_FEATURES if outward else _FEATURES
+    if outward:
+        row = {**row, "outmax": outward_max(row)}
+        eligible = [{**p, "outmax": outward_max(p)} for p in eligible]
 
     def ranking(past):
         # Subtracting two standardized values cancels the training mean.
         distance = fsum(
             ((row[key] - past[key]) / feature[1]) ** 2
-            for key, feature in _FEATURES.items()
+            for key, feature in features.items()
         )
         return distance, -date.fromisoformat(past["arr"]).toordinal()
 
@@ -41,6 +45,7 @@ def similar_history(row):
     cancelled = sum(past["cancel"] for past in eligible)
     similar_cancelled = sum(past["cancel"] for past in examples)
     return {
+        "outward": outward,
         "total": len(eligible),
         "operated": len(eligible) - cancelled,
         "cancelled": cancelled,
