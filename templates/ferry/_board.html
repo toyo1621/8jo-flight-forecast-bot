@@ -68,12 +68,6 @@
   {% elif d.score == max_score %}
   <p class="ferry-caption">平均気圧でも表示上限の{{ max_score }}点に達するため、海面気圧の加減点は0.0点です。</p>
   {% endif %}
-  <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
-    <p>標準点は、採用したモデルの全項目を学習時の平均値にしたときの点数です。往復モデルは89.9点、往路のみのモデルは88.7点です。</p>
-    <p>波高と波周期は、先に反映する順番を入れ替えて点数の変化を平均します。波高には3島の{{ '往路' if d.outward else '往復' }}最大値も含みます。海面気圧は、波の条件をそろえて平均気圧から今回の気圧に変えたときの差です。各段階で表示の上下限を適用し、内訳は0.1点単位で表示します。</p>
-    <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。{{ '往路' if d.outward else '往復' }}最大 {{ "%.2f"|format(d.center.outmax if d.outward else d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
-    <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
-  </details>
   {% endif %}
   {% if d.history %}{{ hist.past_results(d.history) }}{% endif %}
   {% if d.route %}{{ marine.route_table(d, guide) }}{% endif %}
@@ -169,7 +163,7 @@
   </section>
   <div class="forecast-board__footer">
     <p class="far-note"><b>※ 7日以上先の到着便</b>　先の日程ほど予報の精度が下がります。参考スコアは旅程を考える目安として、出発が近づいたら改めてご確認ください。</p>
-    <p>× は公式の欠航発表を意味しません。参考スコアは、過去の運航実績と海況予報から計算した独自の指標です。実際の就航確率ではありません。最新の運航状況は<a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。
+    <p>参考スコアは、過去の運航実績と海況予報から計算した独自の指標です。公式の欠航発表ではありません。最新の運航状況は<a href="{{ ferry.official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。
       <span class="forecast-board__credit">気象・海洋データ　気象庁・ECMWF・Météo-France・Copernicus Marine（<a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 経由）</span>
     </p>
   </div>

@@ -51,9 +51,6 @@
 #ferry-app .ferry-parts dd{font-size:1.1rem;font-weight:700}
 #ferry-app .ferry-conditions{grid-template-columns:repeat(2,minmax(0,1fr))}
 #ferry-app .ferry-conditions span{display:block}
-#ferry-app .ferry-method{font-size:.82rem;color:#d9e7ef;margin-top:8px}
-#ferry-app .ferry-method summary{color:#ace2f4;cursor:pointer}
-#ferry-app .ferry-method p{margin:6px 0}
 #ferry-app .ferry-sea-table{border-collapse:collapse;width:100%;font-size:.86rem;margin-top:8px}
 #ferry-app .ferry-sea-table :is(td,th){padding:7px 9px;text-align:right;border-bottom:1px solid #344859;white-space:nowrap}
 #ferry-app .ferry-sea-table thead th{font-weight:500;color:#c6dce1}
