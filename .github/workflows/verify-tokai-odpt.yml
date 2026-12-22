@@ -8,7 +8,7 @@ permissions: {}
 
 jobs:
   check:
-    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '5bdac71d9879d5f9670de55d3e763857e7dfec18' && github.run_attempt == 1
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '2f4d2bca31bb2639c1b31ab4a77d7852c7f79293' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -30,10 +30,11 @@ jobs:
           import io
           import json
           import os
+          import re
           import ssl
           import sys
           import unicodedata
-          from collections import Counter
+          from collections import Counter, defaultdict
           from datetime import datetime, timedelta, timezone
           from http.client import HTTPSConnection
           from urllib.parse import quote, unquote, urljoin, urlsplit
@@ -140,262 +141,290 @@ jobs:
                           )
                       )
 
+                  routes = {r["route_id"]: r for r in read("routes")}
                   stops, trip_rows, times = read("stops"), read("trips"), read("stop_times")
                   cal = read("calendar") if "calendar.txt" in lookup else []
                   ex = read("calendar_dates") if "calendar_dates.txt" in lookup else []
-              islands = {
-                  s["stop_id"]
-                  for s in stops
-                  if any(t in s["stop_name"] for t in ("八丈", "底土", "八重根"))
-              }
-              ports = {
-                  s["stop_id"]
-                  for s in stops
-                  if any(t in s["stop_name"] for t in ("竹芝", "東京"))
-              }
-              routes = {}
-              for st in times:
-                  routes.setdefault(st["trip_id"], []).append(
-                      (int(st["stop_sequence"]), st["stop_id"])
-                  )
-              outbound = set()
-              for trip, legs in routes.items():
-                  path = [s for _, s in sorted(legs)]
-                  if any(
-                      s in islands and any(t in ports for t in path[:idx])
-                      for idx, s in enumerate(path)
-                  ):
-                      outbound.add(trip)
-              numbered = {
-                  t["trip_id"]
-                  for t in trip_rows
-                  if t["trip_id"] in outbound
-                  and "3400" in unicodedata.normalize("NFKC", t.get("trip_short_name", ""))
-              }
-              active = {}
-              departures = {
-                  r["trip_id"]
-                  for r in times
-                  if r["stop_id"] in ports and (r.get("departure_time") or "")[:5] == "22:30"
-              }
-              arrivals = {
-                  r["trip_id"]
-                  for r in times
-                  if r["stop_id"] in islands and (r.get("arrival_time") or "")[:5] == "32:55"
-              }
-              trip_info = {r["trip_id"]: r for r in trip_rows}
-              today = datetime.now(JST).date()
-              for label, d in [("previous_night", today - timedelta(days=1)), ("tonight", today)]:
-                  services = service_on(d, cal, ex)
-                  active[label] = {
-                      k
-                      for k in outbound
-                      if k in trip_info and trip_info[k]["service_id"] in services
-                  }
-                  a = active[label]
+              ports = {s["stop_id"]: area(s["stop_name"]) for s in stops}
+              trips = {r["trip_id"]: r for r in trip_rows}
+              by_trip = defaultdict(list)
+              for p in times:
+                  by_trip[p["trip_id"]].append(p)
+              flags = Counter()
+              calls = []
+              for tid, tt in by_trip.items():
+                  tt.sort(key=lambda r: int(r["stop_sequence"]))
+                  labels = [ports[r["stop_id"]] for r in tt]
+                  start = tt[0].get("departure_time")
+                  for i, pt in enumerate(tt):
+                      island = labels[i]
+                      if island not in ("miyake", "mikura"):
+                          continue
+                      for a, b in [("tokyo", "hachijo"), ("hachijo", "tokyo")]:
+                          if a in labels[:i] and b in labels[i + 1 :]:
+                              flags[island + "_from_" + a] += 1
+                      for leg, field in (("am", "arrival_time"), ("pm", "departure_time")):
+                          if not pt.get(field):
+                              continue
+                          offset, hr = divmod(int(pt[field].split(":")[0]), 24)
+                          if leg == "am":
+                              if not (4 <= hr <= 8 and "tokyo" in labels[:i]):
+                                  continue
+                              through = "hachijo" in labels[i + 1 :]
+                          else:
+                              if not (11 <= hr <= 15 and "tokyo" in labels[i + 1 :]):
+                                  continue
+                              through = "hachijo" in labels[:i]
+                          calls.append(
+                              (island + "_" + leg, tid, pt["stop_id"], offset, start, through)
+                          )
+              now = datetime.now(JST)
+              result = {}
+              for k in range(-3, 3):
+                  day = now.date() + timedelta(days=k)
+                  on = service_on(day, cal, ex)
+                  for label, tid, stop, offset, start, through in calls:
+                      trip = trips[tid]
+                      if trip["service_id"] not in on:
+                          continue
+                      date = (day + timedelta(days=offset)).isoformat()
+                      if (
+                          date < (now.date() - timedelta(days=2)).isoformat()
+                          or date > (now.date() + timedelta(days=1)).isoformat()
+                      ):
+                          continue
+                      group = result.setdefault((date, label), [])
+                      group.append(
+                          (
+                              day.strftime("%Y%m%d"),
+                              trip,
+                              stop,
+                              start,
+                              routes[trip["route_id"]],
+                              through,
+                          )
+                      )
+              print("THROUGH_TRIPS", json.dumps(dict(flags)))
+              print("COVERAGE", json.dumps(dict(Counter(ports.values()))))
+              for (date, label), items in sorted(result.items()):
+                  samples = [x for x in items if x[-1]]
+                  same_leg = [
+                      r
+                      for (d, k), rows in result.items()
+                      if d == date and k != label and k[-2:] == label[-2:]
+                      for r in rows
+                      if r[-1]
+                  ]
+                  test = samples[0] if len(samples) == 1 else None
                   print(
+                      "CALL",
+                      date,
+                      label,
                       json.dumps(
                           {
-                              "window": label,
-                              "outbound_scheduled": len(a),
-                              "short_name_3400": len(a & numbered),
-                              "departure_2230": len(a & departures),
-                              "departure_2230_arrival_0855": len(a & departures & arrivals),
+                              "candidates": len(items),
+                              "shared_trip": int(
+                                  bool(
+                                      test
+                                      and any(
+                                          r[1]["trip_id"] == test[1]["trip_id"] for r in same_leg
+                                      )
+                                  )
+                              ),
+                              "distinct_stops": int(
+                                  bool(test and any(r[2] != test[2] for r in same_leg))
+                              ),
+                              "regular_start": int(
+                                  bool(test and test[3] in ("22:30:00", "09:40:00", "9:40:00"))
+                              ),
+                              "through": sum(x[-1] for x in items),
+                              "same_day": sum(x[0] == date.replace("-", "") for x in items),
+                              "distinct_trips": len({x[1]["trip_id"] for x in items}),
                           }
-                      )
-                  )
-              stop_groups = {
-                  s["stop_id"]: (
-                      "destination"
-                      if s["stop_id"] in islands
-                      else "origin"
-                      if s["stop_id"] in ports
-                      else "mikura"
-                      if "御蔵" in s["stop_name"]
-                      else "miyake"
-                      if "三宅" in s["stop_name"]
-                      else "other"
-                  )
-                  for s in stops
-              }
-              print(
-                  json.dumps(
-                      {
-                          "timetable_parsed": True,
-                          "hachijo_stops": len(islands),
-                          "tokyo_stops": len(ports),
-                          "trips": len(trip_rows),
-                          "outbound_trips": len(outbound),
-                          "outbound_3400": len(numbered),
-                          "outbound_3400_in_id": sum("3400" in x for x in outbound),
-                          "outbound_overnight": sum(
-                              int((s.get("arrival_time") or "0").split(":")[0] or 0) >= 24
-                              for s in times
-                              if s["trip_id"] in outbound and s["stop_id"] in islands
-                          ),
-                      }
-                  )
-              )
-              return (
-                  islands,
-                  outbound,
-                  numbered,
-                  active,
-                  stop_groups,
-                  set(trip_info),
-                  departures,
-                  arrivals,
-              )
-
-
-          def alerts(
-              data, stops, trips, numbered, active, stop_groups, all_ids, departures, arrivals
-          ):
-              f = gt.FeedMessage.FromString(data)
-              if not f.IsInitialized():
-                  raise ValueError("incomplete")
-              count = Counter()
-              today = datetime.now(JST).date()
-              yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
-              tonight = today.strftime("%Y%m%d")
-              for item in f.entity:
-                  if not item.HasField("alert") or item.is_deleted:
-                      continue
-                  a = item.alert
-                  count["alert_records"] += 1
-                  no_service = a.effect == gt.Alert.NO_SERVICE
-                  count["no_service"] += int(no_service)
-                  count["with_trip"] += int(any(s.trip.trip_id for s in a.informed_entity))
-                  count["with_stop"] += int(any(s.stop_id for s in a.informed_entity))
-                  count["with_route"] += int(any(s.route_id for s in a.informed_entity))
-                  count["with_date"] += int(any(s.trip.start_date for s in a.informed_entity))
-                  words = unicodedata.normalize(
-                      "NFKC",
-                      " ".join(
-                          v.text
-                          for t in (a.header_text, a.description_text)
-                          for v in t.translation
                       ),
                   )
-                  h = any(k in words for k in ("八丈", "底土", "八重根"))
-                  linked = any(s.trip.trip_id in trips for s in a.informed_entity)
-                  count["known_trip_id"] += int(
-                      any(x.trip.trip_id in all_ids for x in a.informed_entity)
-                  )
-                  count["has_3400_in_trip_id"] += int(
-                      any("3400" in x.trip.trip_id for x in a.informed_entity)
-                  )
-                  for label, day in [("previous_night", yesterday), ("tonight", tonight)]:
-                      dated = [x for x in a.informed_entity if x.trip.start_date == day]
-                      count[label + "_alerts_all_routes"] += int(bool(dated))
-                      count[label + "_hachijo_text"] += int(h and bool(dated))
-                      count[label + "_hachijo_review_text"] += int(
-                          h and bool(dated) and "調査" in words
-                      )
-                      for sel in dated:
-                          tid = sel.trip.trip_id
-                          if tid not in trips:
-                              continue
-                          area = stop_groups.get(
-                              sel.stop_id, "unknown" if sel.stop_id else "all_stops"
-                          )
-                          effect = (
-                              "no_service"
-                              if no_service
-                              else "review"
-                              if "調査" in words
-                              else "other"
-                          )
-                          count[f"{label}_{effect}_{area}_selectors"] += 1
-                          if tid in active.get(label, set()) and area in (
-                              "all_stops",
-                              "destination",
-                          ):
-                              count[f"{label}_{effect}_scheduled"] += 1
-                              if tid in departures and tid in arrivals:
-                                  count[f"{label}_{effect}_scheduled_2230_to_0855"] += 1
-                              if tid in numbered:
-                                  count[f"{label}_{effect}_scheduled_short_name_3400"] += 1
-                  related = (
-                      h
-                      or linked
-                      or "3400" in words
-                      or any(s.stop_id in stops for s in a.informed_entity)
-                  )
-                  if related:
-                      count["related_alerts"] += 1
-                      count["related_no_service"] += int(no_service)
-                      count["related_trip_id"] += int(
-                          any(s.trip.trip_id for s in a.informed_entity)
-                      )
-                      count["related_start_date"] += int(
-                          any(s.trip.start_date for s in a.informed_entity)
-                      )
-                      count["related_display_period"] += int(bool(a.active_period))
-                      count["related_weather_review_text"] += int("調査" in words)
-                      count["related_cancellation_text"] += int("欠航" in words)
-                      count["related_text_includes_3400_and_hachijo"] += int(
-                          "3400" in words and h
-                      )
-                      count["related_text_includes_calendar_date"] += int(
-                          any(
-                              mark in words
-                              for dt in (today, today - timedelta(days=1))
-                              for mark in (f"{dt.month}月{dt.day}日", f"{dt.month}/{dt.day}")
-                          )
-                      )
-                      count["related_text_includes_tonight_or_last_night"] += int(
-                          "今晩" in words or "昨晩" in words or "昨夜" in words
-                      )
-                      count["related_mentions_more_than_one_island"] += int(
-                          h and ("御蔵" in words or "三宅" in words)
-                      )
-                      for label, day in [("previous_night", yesterday), ("tonight", tonight)]:
-                          refs = [
-                              s
-                              for s in a.informed_entity
-                              if s.trip.trip_id in trips
-                              and s.trip.start_date == day
-                              and (not s.stop_id or s.stop_id in stops)
-                          ]
-                          count[label + "_trip_selectors"] += len(refs)
-                          count[label + "_no_service"] += int(no_service and bool(refs))
-                          count[label + "_3400_no_service"] += int(
-                              no_service and any(s.trip.trip_id in numbered for s in refs)
-                          )
-                  count["mentions_hachijo"] += int(h)
-                  count["mentions_3400"] += int("3400" in words)
-                  count["mentions_hachijo_and_cancellation"] += int(h and "欠航" in words)
-                  count["linked_to_hachijo_stop"] += int(
-                      any(s.stop_id in stops for s in a.informed_entity)
-                  )
-                  count["linked_to_outbound_trip"] += int(
-                      any(s.trip.trip_id in trips for s in a.informed_entity)
-                  )
-                  count["dated_no_service_with_outbound_trip_and_matching_or_absent_stop"] += int(
-                      no_service
-                      and any(
-                          s.trip.trip_id in trips
-                          and s.trip.start_date
-                          and (not s.stop_id or s.stop_id in stops)
-                          for s in a.informed_entity
-                      )
-                  )
-              print(
-                  json.dumps(
-                      dict(
-                          alerts_parsed=True,
-                          full=f.header.incrementality == gt.FeedHeader.FULL_DATASET,
-                          feed_time_jst=datetime.fromtimestamp(
-                              f.header.timestamp, JST
-                          ).isoformat()
-                          if f.header.timestamp
-                          else None,
-                          entity_count=len(f.entity),
-                          **count,
-                      )
+              return result, ports, trips
+
+
+          PATTERNS = {
+              "miyake": "三宅|三池|錆[ヶケが]?浜|伊[ヶケが]?谷|阿古",
+              "mikura": "御蔵|御藏",
+              "hachijo": "八丈|底土|八重根",
+              "tokyo": "東京|竹芝",
+          }
+
+
+          def area(name):
+              return next((k for k, pat in PATTERNS.items() if re.search(pat, name)), "other")
+
+
+          def words(alert):
+              s = " ".join(
+                  t.text
+                  for f in (alert.header_text, alert.description_text)
+                  for t in f.translation
+                  if t.language in ("", "ja", "ja-JP")
+              )
+              return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s))
+
+
+          def classify(alert, local_stop, island):
+              text = words(alert)
+              if re.search(
+                  "条件付|接岸できない|解除|取消|取り消|再開|通常運航|就航予定|欠航の可能性|欠航では|調査.{0,2}(終了|の結果|予定|完了)|欠航しません|繰上",
+                  text,
+              ):
+                  return "hold"
+              names = {k for k, pat in PATTERNS.items() if k != "tokyo" and re.search(pat, text)}
+              if names and names != {island}:
+                  return "ambiguous"
+              target = local_stop or (
+                  names == {island}
+                  and re.search(
+                      "(?:"
+                      + PATTERNS[island]
+                      + ")島?港?(?:のみ|は|を|に限り)?(?:欠航|天候調査中|抜港|天気調査中)",
+                      text,
                   )
               )
+              if alert.effect == gt.Alert.NO_SERVICE:
+                  if "調査" in text or re.search("就航|寄港します|運航します", text):
+                      return "hold"
+                  if target:
+                      return "cancelled"
+                  if not names and re.fullmatch(
+                      r"(?:本便は|この便は)?(?:全便|全区間|全航路)(?:が|は)?欠航(?:します|いたします)?[。.]?",
+                      text,
+                  ):
+                      return "cancelled"
+                  return "unscoped_cancellation"
+              if "欠航" not in text and re.search(
+                  r"天候.{0,5}調査|天気調査|海上状況.{0,2}調査中", text
+              ):
+                  return "review" if target else "unscoped_review"
+              return "other"
+
+
+          def matches(sel, record):
+              day, trip, stop, start, route, _ = record
+              if sel.trip.trip_id != trip["trip_id"] or sel.trip.start_date != day:
+                  return False
+              if sel.trip.schedule_relationship not in (
+                  gt.TripDescriptor.SCHEDULED,
+                  gt.TripDescriptor.CANCELED,
+              ):
+                  return False
+              for field, key, value in [
+                  (sel, "stop_id", stop),
+                  (sel, "route_type", route.get("route_type")),
+                  (sel, "agency_id", route.get("agency_id")),
+                  (sel.trip, "start_time", start),
+              ]:
+                  if field.HasField(key) and str(getattr(field, key)) != value:
+                      return False
+              return all(
+                  not src.HasField(key) or str(getattr(src, key)) == trip.get(key)
+                  for src in (sel, sel.trip)
+                  for key in ("route_id", "direction_id")
+              )
+
+
+          def alerts(data, result, ports, trips, now=None):
+              f = gt.FeedMessage.FromString(data)
+              timestamp = int((now or datetime.now(JST)).timestamp())
+              fresh = -60 <= timestamp - f.header.timestamp <= 1800
+              complete = (
+                  f.header.incrementality == gt.FeedHeader.FULL_DATASET and f.IsInitialized()
+              )
+              stats = Counter()
+              found = {}
+              for (date, label), candidates in sorted(result.items()):
+                  chosen = [r for r in candidates if r[-1]]
+                  if len(chosen) != 1:
+                      continue
+                  record = chosen[0]
+                  counts = Counter()
+                  decisions = set()
+                  for e in f.entity:
+                      if e.is_deleted or not e.HasField("alert"):
+                          continue
+                      a = e.alert
+                      active = not a.active_period or any(
+                          p.start <= timestamp and (not p.HasField("end") or timestamp < p.end)
+                          for p in a.active_period
+                      )
+                      for sel in a.informed_entity:
+                          if sel.trip.trip_id == record[1]["trip_id"] and not sel.trip.start_date:
+                              counts["undated"] += 1
+                          if (
+                              sel.trip.trip_id != record[1]["trip_id"]
+                              or sel.trip.start_date != record[0]
+                          ):
+                              continue
+                          counts["trip_day"] += 1
+                          counts[
+                              "stop_" + ports.get(sel.stop_id, "other")
+                              if sel.stop_id
+                              else "no_stop"
+                          ] += 1
+                          if not matches(sel, record):
+                              continue
+                          counts["matched"] += 1
+                          text = words(a)
+                          for key, pat in PATTERNS.items():
+                              if re.search(pat, text):
+                                  counts["mentions_" + key] += 1
+                          if a.effect == gt.Alert.NO_SERVICE:
+                              counts["no_service"] += 1
+                          if "調査" in text:
+                              counts["investigation"] += 1
+                          if "条件" in text or "接岸できない" in text:
+                              counts["conditional"] += 1
+                          if "欠航" in text:
+                              counts["cancel_text"] += 1
+                          if not active:
+                              counts["expired_or_future"] += 1
+                              continue
+                          counts["active"] += 1
+                          decision = classify(a, bool(sel.stop_id), label.split("_")[0])
+                          decisions.add(decision)
+                          counts["candidate_" + decision] += 1
+                  value = (
+                      next(iter(decisions))
+                      if complete and fresh and len(decisions) == 1
+                      else "hold"
+                  )
+                  found[date, label] = value if value in ("cancelled", "review") else "hold"
+                  if counts:
+                      print("MATCH", date, label, found[date, label], json.dumps(dict(counts)))
+              for e in f.entity:
+                  if e.HasField("alert"):
+                      a = e.alert
+                      stats["alerts"] += 1
+                      stats["known_trip"] += int(
+                          any(sel.trip.trip_id in trips for sel in a.informed_entity)
+                      )
+                      stats["has_stop"] += int(any(sel.stop_id for sel in a.informed_entity))
+                      stats["has_service_day"] += int(
+                          any(sel.trip.start_date for sel in a.informed_entity)
+                      )
+                      stats["no_service"] += int(a.effect == gt.Alert.NO_SERVICE)
+                      stats["investigation"] += int("調査" in words(a))
+                      for key in ("miyake", "mikura"):
+                          stats["mention_" + key] += int(bool(re.search(PATTERNS[key], words(a))))
+              print(
+                  "SUMMARY",
+                  json.dumps(
+                      dict(
+                          stats,
+                          full=complete,
+                          fresh=fresh,
+                          checked_slots=len(found),
+                          feed_jst=datetime.fromtimestamp(f.header.timestamp, JST).isoformat(),
+                      )
+                  ),
+              )
+              return found
 
 
           def main():
@@ -413,21 +442,12 @@ jobs:
                   except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
                       print(label, "request failed; detail suppressed")
               del key
-              match_data = (set(), set(), set(), {}, {}, set(), set(), set())
-              ok = 0
-              if "timetable" in payload:
-                  try:
-                      match_data = schedule(payload["timetable"])
-                      ok += 1
-                  except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
-                      print("timetable parse failed; detail suppressed")
-              if "alerts" in payload:
-                  try:
-                      alerts(payload["alerts"], *match_data)
-                      ok += 1
-                  except Exception:  # noqa: BLE001 - never log exceptions containing signed URLs.
-                      print("alert parse failed; detail suppressed")
-              return 0 if ok == 2 else 1
+              try:
+                  alerts(payload["alerts"], *schedule(payload["timetable"]))
+                  return 0
+              except Exception:
+                  print("Incomplete check; detail suppressed")
+                  return 1
 
 
           if __name__ == "__main__":
