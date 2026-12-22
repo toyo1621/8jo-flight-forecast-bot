@@ -269,7 +269,10 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .mechanism-group{background:#11232e;border:1px solid #2c4452;border-radius:8px;padding:14px 18px}
 #ferry-app .mechanism-group h3{font-size:1rem;color:#aae5df}
 #ferry-app .mechanism-group dt{font-weight:650;color:#edf5f7;margin-top:11px}
-#ferry-app .mechanism-group p{font-size:.8rem}
+#ferry-app .mechanism-story h3~p{margin-top:14px;line-height:1.9}
+#ferry-app .mechanism-story strong{color:#edf5f7;font-size:1.05em}
+#ferry-app .mechanism-group .mechanism-reference{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;font-size:.8rem;color:#b8cfdc}
+#ferry-app .mechanism-reference span{white-space:nowrap}
 @media(max-width:680px){
  #ferry-app .ferry-today{font-size:.83rem}
  #ferry-app .ferry-today-summary,#ferry-app .ferry-today>details>summary{padding:10px;gap:6px}
