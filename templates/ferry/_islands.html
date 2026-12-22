@@ -1,0 +1,140 @@
+{% macro n(value, unit, digits=2) -%}
+  {{ ("%." ~ digits ~ "f")|format(value) ~ unit if value is not none else "—" }}
+{%- endmacro %}
+{% macro score(c) -%}
+  {% if c.score is none %}<span class="call-hold">判定保留</span>
+  {% else %}
+  {% set v = c.score %}
+  <strong class="call-score{% if v < 60 %} caution{% endif %}"><span class="week-symbol">{{ "◎" if v >= 95 else "〇" if v >= 75 else "△" if v >= 35 else "×" }}</span>{{ "%.1f"|format(v) }}</strong>
+  {% endif %}
+{%- endmacro %}
+{% macro proof(island,d) %}
+  <div class="ferry-proof stop-proof">
+    <h4>{{ d.date }}　{{ island.name }}沖の海況</h4>
+    <table class="ferry-sea-table">
+      <thead><tr><th>予報時刻</th><th>朝・{{ d.calls[0].hour }}時</th><th>昼・{{ d.calls[1].hour }}時</th></tr></thead>
+      <tbody>
+      <tr><th>寄港の目安</th>{% for c in d.calls %}<td>{{ score(c) }}</td>{% endfor %}</tr>
+      <tr><th>波高</th>{% for c in d.calls %}<td>{{ n(c.wave," m") }}</td>{% endfor %}</tr>
+      <tr><th>波周期</th>{% for c in d.calls %}<td>{{ n(c.period," 秒") }}</td>{% endfor %}</tr>
+      <tr><th>波の来る方位</th>{% for c in d.calls %}<td>{{ n(c.direction,"°",0) }}</td>{% endfor %}</tr>
+      </tbody>
+    </table>
+    {% if d.lead >= 5 %}
+    <p class="ferry-caption">長期予報のため精度が下がります。この日の表示下限は{{ score_floors[2 if d.lead >= 6 else 1] }}点です。</p>
+    {% endif %}
+    <h5>スコアの根拠</h5>
+    {% if island.slug == "miyake" %}
+      <p>朝・昼ともに三宅島沖5時の波高、往復5地点の最大波高 {{ n(d.peak," m") }}、八丈島沖9時の海面気圧 {{ n(d.pressure," hPa",1) }} を使います。14時の波高は最大波高に含まれます。</p>
+    {% elif d.lead == 0 %}
+      <p>朝は6時、昼は13時の波高・波周期・波の来る方位から、それぞれの寄港の目安を計算します。</p>
+    {% else %}
+      <p>寄港日の2〜{{ island.score_days }}日前は、朝と昼それぞれの波高だけを使います。</p>
+    {% endif %}
+    {% if d.calls|selectattr("score","none")|list %}<p class="pressure-note">予報の欠測または学習範囲外のため、該当する時間帯の判定を保留しています。</p>{% endif %}
+    <h5>学習に使った過去の運航実績</h5>
+    {% for c in d.calls %}
+      <p class="ferry-caption">{{ "朝" if loop.first else "昼" }}　{{ c.n }}件（運航 {{ c.n-c.miss }}・欠航 {{ c.miss }}）</p>
+    {% endfor %}
+  </div>
+{% endmacro %}
+{% for island in islands %}
+<div id="island-{{ island.slug }}" data-visible-island="{{ island.slug }}" data-name="{{ island.name }}" hidden>
+<section class="forecast-board ferry-board stop-board" aria-label="{{ island.name }}の寄港予測" data-interactive>
+  <div class="forecast-board__header">
+    <h2>{{ island.name }}の寄港の目安</h2>
+    <a class="official-link" href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船の運航状況</a>
+  </div>
+  <div class="days">
+    <div class="day">
+      {% if island.saved %}
+      <div class="ferry-today" data-call-saved="{{ island.saved.arr }}">
+        <details>
+          <summary>
+            <span><b>今日</b> <time datetime="{{ island.saved.arr }}">{{ island.saved.date }}</time>　出港前 {{ island.saved.captured }} の試算</span>
+            <span>朝 {{ score(island.saved.calls[0]) }} 昼 {{ score(island.saved.calls[1]) }}</span>
+            <span class="today-open">根拠</span>
+          </summary>
+          {{ proof(island,island.saved) }}
+        </details>
+      </div>
+      {% endif %}
+      <div class="day-heading">
+        <div class="day-title"><h3>大型客船<span class="ferry-ship">試算・公式情報は未反映</span></h3></div>
+        <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
+      </div>
+      <div class="flights">
+      {% for d in island.days[:3] %}
+        <article class="forecast-tile stop-tile" data-call-date="{{ d.arr }}">
+          <div class="forecast-tile__identity">
+            <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ ["明日","明後日","3日後"][loop.index0] }}</span><time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
+            <small>前夜 {{ d.departure }} 竹芝発</small>
+          </div>
+          <div class="stop-grid">
+          {% for c in d.calls %}
+            <div>
+              <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}</p>
+              {{ score(c) }}
+              <p class="stop-wave">{{ c.hour }}時の波高 <b>{{ n(c.wave, " m") }}</b></p>
+            </div>
+          {% endfor %}
+          </div>
+          <div class="forecast-tile__footer">
+            <p>寄港参考スコア / 100</p>
+            <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-stop-show="{{ d.lead }}" data-port="{{ island.slug }}" aria-label="{{ d.date }} {{ island.name }}の根拠と詳細">根拠・詳細</button>
+          </div>
+          <template id="proof-{{ island.slug }}-{{ d.lead }}">{{ proof(island,d) }}</template>
+        </article>
+      {% endfor %}
+      </div>
+    </div>
+  </div>
+  <section class="forecast-week" aria-labelledby="week-{{ island.slug }}">
+    <div class="forecast-week__heading">
+      <h3 id="week-{{ island.slug }}">4〜11日先の早見表</h3><span>参考スコア / 100　波高（m）</span>
+    </div>
+    <div class="week-grid week-columns" aria-hidden="true">
+      <span>寄港日</span><span>朝<small>東京から</small></span><span>昼<small>東京へ</small></span><span>朝の波高</span><span>昼の波高</span><span>根拠</span>
+    </div>
+    {% for d in island.days[3:] %}
+    <details class="week-day">
+      <summary class="week-grid">
+        <time datetime="{{ d.arr }}">{{ d.date[:5] }}<small>{{ d.date[5:] }}{% if d.lead >= 5 %}<sup class="stop-long" aria-label="長期予報">※</sup>{% endif %}</small></time>
+        {% for c in d.calls %}<span><span class="visually-hidden">{{ "朝" if loop.first else "昼" }}の目安 </span>{{ score(c) }}</span>{% endfor %}
+        {% for c in d.calls %}<span class="ferry-wave"><span class="visually-hidden">{{ "朝" if loop.first else "昼" }}の波高 </span>{{ n(c.wave, "") }}<span class="visually-hidden"> メートル</span></span>{% endfor %}
+        <span class="week-toggle"><span class="week-toggle__word">根拠</span><i aria-hidden="true"></i></span>
+      </summary>
+      <div class="week-evidence">
+        {{ proof(island,d) }}
+        {% if d.peak is not none %}<button type="button" class="ferry-graph-button secondary-link" aria-haspopup="dialog" aria-controls="ferry-dialog" data-stop-show="{{ d.lead }}" data-port="{{ island.slug }}">地点別の海況とグラフを見る ›</button>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  <div class="forecast-board__footer">
+    <p class="far-note"><b>※ 6日以上先の寄港便</b>　予測精度が下がります。出発が近づいたら改めてご確認ください。</p>
+    <p>参考スコアは、過去の運航実績と海況予報から計算した独自の指標です。公式の欠航発表ではありません。最新の運航状況と発着港は<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。</p>
+  </div>
+</section>
+  <details class="sea-guide">
+    <summary>試算の仕組みと過去の精度</summary>
+    <div>
+    <p>大型客船の「{{ island.name }}行き」と「{{ island.name }}発」の記録を朝・昼の目安として別々に学習しました。複数便のある日は最初の便が対象です。寄港した港や実際の接岸時刻は予測していません。</p>
+    <p>2026年9月2日〜12月20日寄港分で、東京出港前の予報を使って検証しました。ブライアスコアは小さいほど誤差が小さい指標です。翌日分の試算を、表示の上下限と学習範囲外の判定保留を適用する前に評価しています。</p>
+    {% if island.slug == "miyake" %}
+    <p>朝は110件で0.0477、昼は108件で0.0577。過去の欠航率だけを使った場合は朝0.1264、昼0.1357でした。三宅島は朝・昼ともに検証結果を見て計算方法を調整したため、今後の確認が必要です。</p>
+    {% else %}
+    <p>朝は107件で0.1119、昼は104件で0.1326。過去の欠航率だけを使った場合は朝0.2543、昼0.2598でした。</p>
+    {% endif %}
+    <p>6日先以降は予報の不確かさが増します。検証では、{{ island.name }}の{{ "9" if island.slug == "miyake" else "11" }}日先の試算は、過去の欠航率だけを使った場合よりも誤差が大きくなりました。</p>
+    </div>
+  </details>
+<nav class="forecast-index" aria-label="関連情報">
+  <h2>関連情報</h2>
+  <div class="forecast-index-links">
+    <a href="https://www.tokaikisen.co.jp/boarding/timetable/">東海汽船の時刻表</a>
+    <a href="../">飛行機の運航目安へ</a>
+  </div>
+</nav>
+</div>
+{% endfor %}

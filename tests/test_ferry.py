@@ -119,7 +119,9 @@ def test_yaene_is_for_upcoming_cards_only_and_does_not_change_scores(tmp_path):
         html = render_ferry(now, "/", cache=cache)
         assert html.count("八重根港入港の可能性あり") == 3
         assert "波向70°、波高3.20 m" in html
-        assert "八重根港" not in html.split('class="forecast-week"', 1)[1]
+        stops, hachijo = html.split('id="island-hachijo"', 1)
+        assert "八重根港" not in stops
+        assert "八重根港" not in hachijo.split('class="forecast-week"', 1)[1]
         tomorrow = now + timedelta(days=1)
         fetch.return_value = weather(tomorrow.date())
         saved = render_ferry(tomorrow, "/", cache=cache)
@@ -175,7 +177,8 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
     ):
-        html = render_ferry(now, "https://example.org/project/ferry/")
+        html = render_ferry(now, "https://example.org/project/38/")
+    assert '<link rel="canonical" href="https://example.org/project/38/">' in html
     assert "三御八航路" in html
     assert "「あ、しばらく船来てないんだ」" in html
     assert "それだけでホッとします。" in html
@@ -186,7 +189,8 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
         '<a href="https://www.tokaikisen.co.jp/schedule/#Hachijojima"'
     ) in html
     assert ">東海汽船公式</a>でご確認ください。" in html
-    assert "海況のみ" not in html and "7日以上先" in html
+    hachijo = html.split('id="island-hachijo"', 1)[1]
+    assert "海況のみ" not in hachijo and "7日以上先" in hachijo
     assert html.count('class="ferry-far"') == 5
     assert html.count('class="week-value') == 8
     assert 'id="ferry-2026-12-31"' in html
@@ -234,14 +238,14 @@ def test_confirmed_cancellations_override_missing_weather():
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
     ):
-        html = render_ferry(now, "https://example.org/project/ferry/")
+        html = render_ferry(now, "https://example.org/project/38/")
     assert "欠航発表済み" in html and "予報なし" in html
     assert html.count('class="ferry-far"') == 4
     with (
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", side_effect=TimeoutError),
     ):
-        html = render_ferry(now, "https://example.org/project/ferry/")
+        html = render_ferry(now, "https://example.org/project/38/")
     assert (
         "12/21 八丈島着は欠航発表済み" in html
         and "海況予報を取得できませんでした" in html

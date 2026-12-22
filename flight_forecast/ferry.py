@@ -17,7 +17,13 @@ from flight_forecast.ferry_alerts import (
 )
 from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
-from flight_forecast.ferry_model import MAX_SCORE, score_trip
+from flight_forecast.ferry_islands import island_boards
+from flight_forecast.ferry_model import (
+    MAX_SCORE,
+    display_score,
+    score_floor,
+    score_trip,
+)
 from flight_forecast.ferry_odpt import CANCELLED, DISPLAY_LIMIT, REVIEW, load_report
 from flight_forecast.ferry_weather import fetch_ferry_weather
 
@@ -55,18 +61,6 @@ FEATURES = {
 }
 
 
-def _score_floor(days_to_arrival):
-    if days_to_arrival <= 3:
-        return 2.0
-    if days_to_arrival <= 6:
-        return 7.0
-    return 10.0
-
-
-def _display_score(value, floor):
-    return max(floor, min(value, MAX_SCORE))
-
-
 def _notice(arrival, now, notices):
     manual = CANCELLATIONS.get(arrival)
     if manual and manual[1] <= now:
@@ -99,7 +93,7 @@ def _notice(arrival, now, notices):
 def _display_parts(row, score, floor):
     """Compare pressure last and split the wave effect across both orders."""
     def tenths(value):
-        return round(round(_display_score(value, floor), 1) * 10)
+        return round(round(display_score(value, floor), 1) * 10)
 
     base = tenths(row["avg"])
     waves = row["wave_scores"]
@@ -149,8 +143,8 @@ def _decision(row, notice):
         }
     raw = 100 * (1 - row["risk"])
     # lead counts days to departure. Today's saved forecast also has lead=0.
-    floor = _score_floor(row["lead"] + 1)
-    score = _display_score(raw, floor)
+    floor = score_floor(row["lead"] + 1)
+    score = display_score(raw, floor)
     parts = _display_parts(row, score, floor)
     label = max(parts, key=lambda key: abs(parts[key]))
     if not parts[label]:
@@ -177,7 +171,7 @@ def _decision(row, notice):
         if raw >= 35
         else "×",
         "display_parts": parts,
-        "neutral_score": _display_score(row["wave_scores"]["both"], floor),
+        "neutral_score": display_score(row["wave_scores"]["both"], floor),
         "short": short,
         "reason": f"欠航リスクは{risk}。{reason}",
     }
@@ -282,13 +276,14 @@ def make_board(weather, now, *, records=None, notices=None):
     return board, {"trips": trips, "fetched_at": now.isoformat()}
 
 
-def render_ferry(now, page_url, *, cache=None, odpt_key=""):
+def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
     records = load_departures(now, cache)
     report = load_report(odpt_key, now)
     context = {
         "page_url": page_url,
+        "breadcrumbs": breadcrumbs,
         "odpt_checked": report.issued and report.issued.strftime("%m/%d %H:%M"),
         "odpt_until": report.issued and int(report.issued.timestamp()) + DISPLAY_LIMIT,
         "odpt_partial": report.partial,
@@ -296,7 +291,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key=""):
         "horizon": HORIZON,
         "official_url": OFFICIAL,
         "max_score": MAX_SCORE,
-        "score_floors": [_score_floor(day) for day in (1, 4, 7)],
+        "score_floors": [score_floor(day) for day in (1, 4, 7)],
         "guide": GUIDE,
     }
     try:
@@ -304,8 +299,13 @@ def render_ferry(now, page_url, *, cache=None, odpt_key=""):
         board, payload = make_board(
             weather, now, records=records, notices=report.notices
         )
+        try:
+            islands = island_boards(weather, records.get(now.date()))
+        except (KeyError, OSError, ValueError, TypeError, ArithmeticError):
+            logging.getLogger(__name__).exception("途中島の試算を保留します。")
+            islands = []
         html = render_template(
-            "ferry/index.html", ferry=board, payload=payload, **context
+            "ferry/index.html", ferry=board, payload=payload, islands=islands, **context
         )
         save_departure(now, records, weather[0], cache)
         return html

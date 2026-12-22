@@ -214,8 +214,8 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .sea-notices>div>span:last-child,#ferry-app .sea-guide dd{text-wrap:pretty}
 #ferry-app .sea-case h4 span{display:inline-block}
 #ferry-app .far-note{margin:0 0 9px;color:#cee2ec;line-height:1.7}
-#ferry-app .far-note b,#ferry-app .ferry-far{color:#ffdb9a}
-#ferry-app .ferry-far{font-size:.62rem;margin-left:2px}
+#ferry-app .far-note b,#ferry-app :is(.ferry-far,.stop-long){color:#ffdb9a}
+#ferry-app :is(.ferry-far,.stop-long){font-size:.62rem;margin-left:2px}
 #ferry-app #study{margin-bottom:15px}
 #ferry-app #study table{margin-bottom:12px}
 #ferry-app #study table :is(td,th):nth-child(2){text-align:right;color:#a8e4dd}
@@ -289,4 +289,135 @@ html:has(#ferry-dialog[open]){overflow:hidden}
  #ferry-app .ferry-today{font-size:.76rem}
  #ferry-app .ferry-today summary small,#ferry-app .ferry-history summary{font-size:.71rem}
  #ferry-app .past-table thead{font-size:.64rem}
+}
+
+/* Compact island selection. The transparent hit area extends into the margins. */
+#ferry-app #island-switch {
+  display:grid;
+  grid-template-columns:1.32fr repeat(3,minmax(0,1fr));
+  gap:3px;
+  padding:2px;
+  border:1px solid #345261;
+  border-radius:8px;
+  background:#0b1e2a;
+  margin:9px 0 6px;
+  max-width:510px;
+}
+#ferry-app .port-updated span {margin-inline:0 .8em}
+#island-switch button {
+  position:relative;
+  cursor:pointer;
+  font:inherit;
+  font-size:.9rem;
+  font-weight:650;
+  line-height:1.2;
+  color:#c4d9e3;
+  border:1px solid transparent;
+  background:transparent;
+  padding:2px 0;
+  min-height:30px;
+  border-radius:6px;
+}
+#island-switch button::after {content:"";position:absolute;inset:-7px 0}
+#island-switch button:hover {background:#183240}
+#island-switch button:focus-visible {outline:2px solid #a8e4dd;outline-offset:1px}
+#island-switch button[aria-pressed=true] {color:#88d7ff;background:#12384b;border-color:#59b9e6}
+#island-switch button[aria-pressed=true]::before {content:"✓ "}
+#ferry-app .stop-tile {grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto}
+#ferry-app .stop-tile .forecast-tile__identity {display:flex;gap:2px 6px}
+#ferry-app .stop-tile .forecast-tile__identity small {flex-basis:auto}
+.stop-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-self:center;text-align:center}
+.stop-grid > div + div {border-left:1px solid #324854}
+#ferry-app .stop-grid .forecast-tile__label {justify-content:center}
+.stop-grid b {color:#edf5f7}
+.stop-wave {font-size:.76rem;line-height:1.45;color:#c6dce1}
+.stop-wave b {font-weight:600;white-space:nowrap}
+.call-score {color:var(--blue);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:750}
+.call-score.caution,.call-hold {color:var(--amber)}
+.call-hold {font-size:.84em}
+.stop-grid :is(.call-score,.call-hold) {display:flex;align-items:center;justify-content:center;min-height:2.7rem;line-height:1.2}
+.stop-grid .call-score {font-size:1.9rem}
+.stop-grid .week-symbol {font-size:.7em}
+.stop-grid .call-hold {font-size:1.05rem;font-weight:700}
+#ferry-app .stop-proof .ferry-sea-table :is(td,th):not(:first-child) {text-align:right}
+#ferry-app .stop-proof .ferry-sea-table th {font-weight:500;color:#c6dce1}
+#ferry-app .stop-proof p {margin:4px 0}
+#ferry-app .stop-board .week-grid {grid-template-columns:1.25fr repeat(4,minmax(0,1fr)) 3.6rem}
+@media(max-width:880px) {
+  #ferry-app .stop-grid .call-score {font-size:1.52rem}
+  #ferry-app .stop-grid :is(.call-score,.call-hold) {min-height:2.1rem}
+  .stop-wave {font-size:.71rem}
+}
+@media(min-width:641px) and (max-width:830px) {
+  #ferry-app .stop-grid .forecast-tile__label {font-size:.72rem;gap:4px}
+  #ferry-app .stop-wave b {display:block}
+  #ferry-app .stop-tile .forecast-tile__footer {font-size:.68rem}
+}
+@media(max-width:680px) {
+  #ferry-app .stop-board .week-grid {grid-template-columns:5rem repeat(2,1.15fr) repeat(2,1fr) 1.5rem;font-size:.84rem}
+  #ferry-app .stop-board .week-columns {font-size:.7rem}
+  #ferry-app .stop-board .forecast-board__header {gap:6px}
+  #ferry-app .stop-board .day-heading {gap:4px}
+  #ferry-app .stop-board .ferry-ship {font-size:.73rem}
+  #ferry-app .stop-board .week-day summary time small {display:block}
+}
+@media(max-width:380px) {
+  #ferry-app .stop-board .week-grid {grid-template-columns:3rem repeat(2,1.18fr) repeat(2,1fr) 1.45rem;font-size:.76rem;gap:2px}
+  #ferry-app .stop-board .week-columns {font-size:.66rem}
+  #ferry-app .stop-board .ferry-wave {font-size:.78rem}
+  #ferry-app .stop-board .forecast-board__header h2 {font-size:1rem}
+  #ferry-app .stop-board :is(.official-link,.day-share-link,.ferry-ship) {font-size:.69rem}
+  #ferry-app .stop-board .day-heading h3 {font-size:.92rem}
+}
+
+/* Compare the two calls at each intermediate island with Hachijo arrivals. */
+#island-switch button {white-space:nowrap}
+.overview-caption {display:flex;gap:4px 12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:19px 0 8px}
+.overview-caption span {color:#c6dce1;font-size:.8rem}
+.overview-table {width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;background:#12232d;font-variant-numeric:tabular-nums}
+.overview-table :is(th,td) {padding:0}
+.overview-table :is(td,thead tr:first-child th:not(:first-child),thead tr:last-child th:nth-child(odd)) {border-left:1px solid #314753}
+.overview-table thead {background:#1b303b}
+.overview-table thead th {padding-top:7px;font-size:.94rem}
+.overview-table thead tr+tr th {padding:2px 0 6px;font-size:.78rem;color:#bcd3df;font-weight:550}
+.overview-table tbody tr {border-bottom:1px solid #354851}
+.overview-table tbody tr:hover {background:#182e39}
+.overview-table time {font-size:.94rem}
+.overview-table time small {font-weight:450;color:#c6dce1}
+.overview-tag {font-size:.74rem;color:#a8e4dd;display:block}
+.overview-table button {background:transparent;cursor:pointer;display:block;border:0;width:100%;padding:4px 0;min-height:48px;color:inherit;font:inherit;line-height:1.32}
+.overview-table button:hover {background:#234351}
+.overview-table button:focus-visible {outline:2px solid var(--blue);outline-offset:-2px}
+.overview-table .overview-pair {display:grid;grid-template-columns:1fr 1fr;align-items:center}
+.overview-pair>span {min-width:0}
+.overview-state,.overview-hold {display:block;line-height:1.3;font-size:.78rem}
+.overview-state {color:#ffce83}
+.overview-hold {color:#c6dce1}
+#island-overview .forecast-board__footer {margin-top:16px}
+@media(max-width:720px) {
+  .overview-date {width:16%}
+  .overview-last {width:18%}
+  .overview-table time {font-size:.84rem}
+  .overview-table time small {display:block;font-size:.72rem}
+  .overview-table .overview-tag {display:none}
+  .overview-table {font-size:.9rem}
+  .overview-table .week-symbol {font-size:.74em;margin-right:.06em}
+  .overview-caption span {font-size:.76rem}
+  .overview-table thead th {font-size:.86rem}
+}
+@media(max-width:470px) {
+  #island-switch button {font-size:.82rem}
+  .overview-table {font-size:.84rem}
+  .overview-table time {font-size:.78rem}
+  .overview-table .overview-state,.overview-table .overview-hold {font-size:.68rem}
+  .overview-caption {font-size:.92rem;gap:2px 4px}
+  .overview-caption span {font-size:.72rem}
+  .overview-table button {min-height:44px}
+  #island-overview .forecast-board__header {gap:6px}
+}
+@media(max-width:365px) {
+  #island-switch button {font-size:.76rem}
+  .overview-table {font-size:.76rem}
+  .overview-table time {font-size:.73rem}
+  .overview-caption span {font-size:.65rem}
 }

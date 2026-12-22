@@ -44,6 +44,8 @@ from flight_forecast.wind_statistics import build_wind_cancellation_summary
 DIST_DIR = BASE_DIR / "dist"
 FAVICON_VERSION = "20260905-1"
 SITE_URL = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
+FERRY_PATH = "38/"
+FERRY_URL = f"{SITE_URL}{FERRY_PATH}"
 GUIDE_URL = f"{SITE_URL}guide/"
 HISTORY_URL = f"{SITE_URL}history/"
 WIND_URL = f"{SITE_URL}wind/"
@@ -296,6 +298,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         )
     page_urls = [
         {"url": SITE_URL, "last_modified": bundle.get("data_updated_at")},
+        {"url": FERRY_URL},
         {"url": GUIDE_URL},
         {"url": HISTORY_URL, "last_modified": historical_days[0]["date"] if historical_days else None},
         {"url": WIND_URL, "last_modified": wind_summary["last_date"]},
@@ -327,7 +330,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             page_description=DEFAULT_DESCRIPTION,
             page_heading="八丈島便 運航の目安",
             page_variant="home",
-            ferry_url="ferry/",
+            ferry_url=FERRY_PATH,
             asset_prefix="",
             has_date_pages=True,
             artifact_id=artifact_id,
@@ -636,18 +639,25 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         ferry_time = now_provider().astimezone(JST) if live_build else current_time
         ferry_html = render_ferry(
             ferry_time,
-            f"{SITE_URL}ferry/",
+            FERRY_URL,
+            breadcrumbs=breadcrumb_schema(("トップ", SITE_URL), ("三御八航路 運航の目安", None)),
             cache=FERRY_CACHE if live_build else None,
             odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
+        )
+        ferry_redirect = render_template(
+            "ferry/redirect.html", target=f"../{FERRY_PATH}", page_url=FERRY_URL
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / ".nojekyll").touch()
     write_search_assets(output_dir, page_urls)
     (output_dir / "index.html").write_text(add_brand_assets(html), encoding="utf-8")
-    ferry_dir = output_dir / "ferry"
+    ferry_dir = output_dir / FERRY_PATH
     ferry_dir.mkdir(exist_ok=True)
     (ferry_dir / "index.html").write_text(ferry_html, encoding="utf-8")
+    legacy_dir = output_dir / "ferry"
+    legacy_dir.mkdir(exist_ok=True)
+    (legacy_dir / "index.html").write_text(ferry_redirect, encoding="utf-8")
     guide_dir = output_dir / "guide"
     guide_dir.mkdir(parents=True, exist_ok=True)
     guide_dir.joinpath("index.html").write_text(

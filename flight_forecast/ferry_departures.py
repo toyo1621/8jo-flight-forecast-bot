@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 
 from flight_forecast.app_config import JST
+from flight_forecast.ferry_trial import TRIAL_KEY, trial_history
 
 CACHE = Path(__file__).resolve().parents[1] / ".cache" / "ferry_departures.json"
 DEPARTURE = time(22, 30)
@@ -71,6 +72,10 @@ def save_departure(now, records, trip, path):
         return
     payload = {key.isoformat(): value for key, value in records.items()}
     payload[arrival.isoformat()] = new
+    try:
+        payload[TRIAL_KEY] = trial_history(path, now, trip)
+    except Exception:
+        logging.getLogger(__name__).exception("御蔵島の並行試算をスキップします。")
     try:
         path.parent.mkdir(exist_ok=True, parents=True)
         temporary = path.with_suffix(".tmp")

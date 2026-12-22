@@ -1,0 +1,86 @@
+import json
+from io import StringIO
+
+import pytest
+
+from ops.ferry_islands.compare_trial import compare, log_records, main
+
+
+def entry(day, timestamp, base, trial):
+    row = {
+        "arr": f"2026-12-{day}",
+        "captured": timestamp,
+        "base": base,
+        "trial": trial,
+        "eligible": base != trial,
+        "extra": "ignored",
+    }
+    return f"2026-12-23T13:31:01Z job MIKURA_TRIAL_V1 {json.dumps(row)}\n"
+
+
+def test_compare_cli_uses_latest_before_departure_jst(tmp_path, monkeypatch, capsys):
+    log = tmp_path / "log.txt"
+    csv = tmp_path / "outcomes.csv"
+    log.write_text(
+        "unrelated output\n"
+        + entry(24, "2026-12-23T13:29:59Z", 0.4, 0.5)
+        + entry(24, "2026-12-23T21:30:00+09:00", 0.7, 0.9)
+        + entry(24, "2026-12-23T22:30:00+09:00", 0.8, 0.9)
+        + entry(24, "2026-12-24T00:01:00+09:00", 1, 1)
+        + entry(25, "2026-12-24T21:30:00+09:00", 0.5, 0.5)
+    )
+    csv.write_text("date,mikura_pm\n2026-12-24,0\n2026-12-25,1\n")
+    monkeypatch.setattr("sys.argv", ["compare_trial.py", str(log), str(csv)])
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["n"] == 2
+    assert result["base"] == pytest.approx(
+        {"brier": 0.305, "missed": 1, "false_alerts": 1, "accuracy": 0}
+    )
+    assert result["trial"] == pytest.approx(
+        {"brier": 0.25, "missed": 0, "false_alerts": 1, "accuracy": 0.5}
+    )
+
+
+def test_excludes_missing_latest_and_unconfirmed_without_backfill():
+    log = [
+        entry(24, "2026-12-23T13:00:00Z", 0.2, None),
+        entry(24, "2026-12-23T12:00:00Z", 0.3, 0.4),
+        entry(25, "2026-12-24T13:00:00Z", None, 0.9),
+        entry(26, "2026-12-25T13:00:00Z", 0.8, 0.8),
+        entry(27, "2026-12-25T13:00:00Z", 0.9, 0.9),
+    ]
+    csv = StringIO(
+        "date,mikura_pm\n2026-12-24,1\n2026-12-25,0\n2026-12-26,\n2026-12-27,0\n"
+    )
+    result = compare(log_records(log), csv)
+    assert result["n"] == 0
+    assert result["base"]["brier"] is result["trial"]["accuracy"] is None
+
+
+def test_duplicate_outcomes_rejected():
+    with pytest.raises(ValueError, match="Duplicate"):
+        compare([], StringIO("date,mikura_pm\n2026-12-24,1\n2026-12-24,0\n"))
+
+
+def test_compare_cli_reads_only_trial_cache(tmp_path, monkeypatch, capsys):
+    cache = tmp_path / "ferry_departures.json"
+    csv = tmp_path / "outcomes.csv"
+    pairs = {
+        "2026-12-24": {
+            "arr": "2026-12-24",
+            "captured": "2026-12-23T22:00:00+09:00",
+            "base": 0.4,
+            "trial": 0.7,
+        }
+    }
+    cache.write_text(
+        json.dumps({"2026-12-24": {"trip": {}}, "_mikura_trial_v1": pairs})
+    )
+    csv.write_text("date,mikura_pm\n2026-12-24,0\n")
+    monkeypatch.setattr("sys.argv", ["compare_trial.py", str(cache), str(csv)])
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["n"] == 1
+    assert result["base"]["missed"] == 1
+    assert result["trial"]["brier"] == pytest.approx(0.09)
