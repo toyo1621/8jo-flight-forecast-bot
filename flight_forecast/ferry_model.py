@@ -108,15 +108,13 @@ def _score_parts(start, weights, ceiling=100.0):
     return parts
 
 
-def _deductions(start, weights):
-    """Explain the capped score without feeding the breakdown back into it."""
-    # A negative log-odds change favors arrival. Apply those groups first.
-    baseline = start + sum(min(value, 0) for value in weights.values())
-    adverse = {name: max(value, 0) for name, value in weights.items()}
-    changes = _score_parts(baseline, adverse, MAX_SCORE)
+def _wave_scores(start, weights):
+    """Hold pressure at the training mean in the selected model."""
+    height, period = weights["波高"], weights["波周期"]
     return {
-        "基準点との差": max(0.0, MAX_SCORE - 100 * _sigmoid(-baseline)),
-        **{name: -change for name, change in changes.items()},
+        "height": 100 * _sigmoid(-(start + height)),
+        "period": 100 * _sigmoid(-(start + period)),
+        "both": 100 * _sigmoid(-(start + height + period)),
     }
 
 
@@ -148,7 +146,7 @@ def _score(row, features, start, peak):
         "center": {k: p[0] for k, p in features.items()},
         "avg": 100 * _sigmoid(-start),
         "parts": _score_parts(start, weights),
-        "deductions": _deductions(start, weights),
+        "wave_scores": _wave_scores(start, weights),
     }
 
 

@@ -95,7 +95,7 @@ def test_bad_or_missing_weather_fails_instead_of_producing_a_score(bad):
         (6, (2.2, 2.2, 1.86, 6.7, 6.5, 6.7, 1022.8, 2.2), 0.04207338190097201, True),
     ],
 )
-def test_dual_forecast_keeps_higher_risk_and_matching_deductions(
+def test_dual_forecast_keeps_higher_risk_and_matching_wave_scores(
     days, values, expected, outward
 ):
     row = dict(zip(FIELDS, values, strict=True))
@@ -106,8 +106,11 @@ def test_dual_forecast_keeps_higher_risk_and_matching_deductions(
     assert result["outward"] is outward
     assert result["risk"] == pytest.approx(expected, abs=1e-12)
     assert result["risk"] >= original["risk"]
-    assert 97 - sum(result["deductions"].values()) == pytest.approx(
-        min(97, 100 * (1 - expected)), abs=1e-10
+    neutral = {**row, "hachijo_msl_hpa": result["center"]["hachijo_msl_hpa"]}
+    expected_neutral = score_trip(neutral, days_to_arrival=days)
+    assert expected_neutral["outward"] is outward
+    assert result["wave_scores"]["both"] == pytest.approx(
+        100 * (1 - expected_neutral["risk"]), abs=1e-10
     )
 
 
