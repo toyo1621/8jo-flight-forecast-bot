@@ -40,6 +40,12 @@
     {% endif %}
     <p{% if d.official %} class="ferry-release"{{ expiry(d) }}{% endif %}>{{ d.reason }}{% if d.official %} <a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% endif %}</p>
   </div>
+  {% if d.yaene %}
+  <p class="ferry-notice" data-yaene-arrival="{{ d.arr }}">
+    <strong>寄港する場合は、八重根港に入港する可能性があります。</strong>
+    八丈島沖では朝9時に北〜東からの高い波（波向{{ d.yaene.direction }}°、波高{{ "%.2f"|format(d.yaene.height) }} m）が予想されます。過去に同様の海況で八重根港に入港した例があります。お迎えの際は<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船の発表</a>をご確認ください。
+  </p>
+  {% endif %}
   {% if d.score is not none %}
   {% if d.pressure_used is not none %}
   <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
@@ -112,6 +118,9 @@
             {{ result(d) }}
             {% if d.route %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
           </div>
+          {% if d.yaene %}
+          <span class="sea-badge sea-badge--high yaene-badge" data-yaene-arrival="{{ d.arr }}">八重根港入港の可能性あり</span>
+          {% endif %}
           <div class="forecast-tile__footer">
             <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{% if d.official %}<span class="ferry-release"{{ expiry(d) }}>{{ d.short }}</span>{% else %}{{ d.short }}{% endif %} {% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
             <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-show="{{ d.lead }}" aria-label="{{ d.day }} 八丈島着の根拠と詳細">根拠・詳細</button>

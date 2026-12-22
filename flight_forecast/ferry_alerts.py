@@ -12,6 +12,21 @@ RISE = 1.5
 LABELS = {"high": "高波注意", "severe": "高波警戒", "rise": "復路急変"}
 
 
+def yaene_advisory(points):
+    """Use only the 09:00 Hachijojima wave forecast, not the route maximum."""
+    hachijo = next((p for p in points if p["hr"] == 9), None)
+    if not hachijo or hachijo["ec_hs"] < 2.5:
+        return None
+    direction = hachijo.get("ec_d")
+    if direction is None or not 0 <= direction <= 360:
+        return None
+    # The wave direction is measured from north. Both 0 and 360 mean north.
+    direction %= 360
+    if direction >= 90:
+        return None
+    return {"height": hachijo["ec_hs"], "direction": direction}
+
+
 def analyze(points):
     """Compare millimetres as integers to include exact thresholds."""
     if tuple(p["hr"] for p in points) != HOURS:

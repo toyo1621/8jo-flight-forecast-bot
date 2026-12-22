@@ -13,6 +13,7 @@ from flight_forecast.ferry_alerts import (
     WARNING,
     analyze,
     past_example,
+    yaene_advisory,
 )
 from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
@@ -255,6 +256,10 @@ def make_board(weather, now, *, records=None, notices=None):
         "example": past_example(),
         **GUIDE,
     }
+    # Only the next three cards, never today's saved forecast or the weekly table.
+    for row in board["near"]:
+        if not row.get("official"):
+            row["yaene"] = yaene_advisory(row["route"])
     return board, {"trips": trips, "fetched_at": now.isoformat()}
 
 
