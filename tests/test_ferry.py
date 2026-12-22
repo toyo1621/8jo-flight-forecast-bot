@@ -179,6 +179,13 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
     assert "三御八航路" in html
     assert "「あ、しばらく船来てないんだ」" in html
     assert "それだけでホッとします。" in html
+    assert "内訳の計算方法と学習時の平均値" not in html
+    assert (
+        "参考スコアは、過去の運航実績と海況予報から計算した独自の指標です。"
+        "公式の欠航発表ではありません。最新の運航状況は"
+        '<a href="https://www.tokaikisen.co.jp/schedule/#Hachijojima"'
+    ) in html
+    assert ">東海汽船公式</a>でご確認ください。" in html
     assert "海況のみ" not in html and "7日以上先" in html
     assert html.count('class="ferry-far"') == 5
     assert html.count('class="week-value') == 8
@@ -480,7 +487,7 @@ def test_dual_model_applies_by_arrival_day_and_keeps_actual_sea_data():
         html = render_ferry(now, "/")
     assert html.count("往復と往路のみの2通り") == 3
     assert html.count("往路のみのモデル</strong>") == 2
-    assert html.count("往路最大 2.25 m") == 2
+    assert html.count("<dt>標準点</dt><dd>88.7</dd>") == 2
     assert html.count("往路3地点の最大値です。") == 2
     for expected in ("0.10377", "0.10848", "0.11068"):
         assert html.count(expected) == 2
