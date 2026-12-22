@@ -10,6 +10,19 @@ from itertools import permutations
 
 MAX_SCORE = 97.0
 
+
+def score_floor(days_to_arrival):
+    if days_to_arrival <= 3:
+        return 2.0
+    if days_to_arrival <= 6:
+        return 7.0
+    return 10.0
+
+
+def display_score(value, floor):
+    return max(floor, min(value, MAX_SCORE))
+
+
 # 371 arrivals from 2025-11-18 to 2026-11-29.
 _INTERCEPT = -3.0779098974878676
 _CALIBRATION = 0.8884348846199125

@@ -4,34 +4,61 @@
 <meta name="robots" content="index,follow"><meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%230d2231'/%3E%3Cpath%20fill='none'%20stroke='%236de4d0'%20stroke-width='2.2'%20d='M9%2013V8H23V13M9%2021L5%2015L16%2011L27%2015L23%2021M5%2024Q9%2020%2013%2024T21%2024T27%2024'/%3E%3C/svg%3E">
 <link rel="canonical" href="{{ page_url }}">
-<meta name="description" content="三御八航路の大型客船について、八丈島の到着日ごとに運航参考スコアと往復9地点の波高、波周期、注意点を掲載します。">
-<title>三御八航路 運航の目安｜八丈島着の大型客船と海況</title>
+<meta name="description" content="三宅島・御蔵島・八丈島を結ぶ大型客船の運航の目安。島ごとの波高、波周期、波向と運航参考スコア（途中島は試算）を確認できます。">
+<title>三御八航路 運航の目安｜三宅島・御蔵島・八丈島の大型客船と海況</title>
+{% if breadcrumbs %}<script type="application/ld+json">{{ breadcrumbs|tojson }}</script>{% endif %}
 
 <link rel="stylesheet" href="../static/styles.css?v=20261217-week-confidence">
-<link rel="stylesheet" href="../static/ferry/style.css?v=5">
+<link rel="stylesheet" href="../static/ferry/style.css?v=9">
 <noscript><style>.ferry-board .flights{display:block}.ferry-board .forecast-tile{display:block;margin-bottom:1rem}#ferry-app .ferry-board :is(.forecast-tile__detail,.ferry-graph-button){display:none}</style></noscript></head>
 <body class="home-view">
 <main class="container container--home" id="ferry-app">
 <header class="header header--home">
-  <p class="eyebrow">竹芝 / 八丈島</p>
+  <p class="eyebrow">東京・竹芝発　大型客船</p>
   <h1>三御八航路 運航の目安</h1>
   <p class="lead">東京・竹芝 → 三宅島 → 御蔵島 → 八丈島</p>
   <p class="updated">{% if ferry %}予報取得{% else %}更新確認{% endif %} {{ updated_at }}（日本時間）
+    <span id="stale" hidden>古い情報です。公式の運航状況をご確認ください。</span>
+  </p>
+  {% if islands %}
+  <div id="island-switch" role="group" aria-label="寄港地を選択" hidden>
+    <button type="button" data-island="overview" aria-controls="island-overview" aria-pressed="false">3島早見表</button>
+    {% for island in islands %}<button type="button" data-island="{{ island.slug }}" aria-controls="island-{{ island.slug }}" aria-pressed="false">{{ island.name }}</button>{% endfor %}
+    <button type="button" data-island="hachijo" aria-controls="island-hachijo" aria-pressed="true">八丈島</button>
+  </div>
+  {% endif %}
+  <p class="updated port-updated" data-visible-island="hachijo overview">八丈島　
     {% if odpt_checked %}<span class="ferry-feed" data-odpt-until="{{ odpt_until }}">運航情報配信 {{ odpt_checked }}</span>
       {% if odpt_partial %}<span>一部の便は運航情報を照合できませんでした。<a href="{{ official_url }}">東海汽船公式で確認</a></span>{% endif %}
     {% else %}<span>運航情報を取得できませんでした。<a href="{{ official_url }}">東海汽船公式で確認</a></span>{% endif %}
-    <span id="stale" hidden>古い情報です。公式の運航状況をご確認ください。</span>
   </p>
   <details class="quick-guide">
     <summary>数値の見方<span class="status-legend"><span><i class="legend-dot legend-dot--blue"></i>青：60以上</span><span><i class="legend-dot legend-dot--orange"></i>オレンジ：60未満</span></span></summary>
+    {% if islands %}
+    <div data-visible-island="overview" hidden>
+      <p><strong>寄港参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。上限は{{ max_score }}点です。数値が高いほど寄港しやすいという試算です。判定保留は「保留」、値のない欄は「—」と表示します。</p>
+      <p>日付は各島への寄港予定日です。三宅島・御蔵島は朝の下りと昼の上りを分けて表示します。明日以降の数値を押すと、波高やスコアの根拠を確認できます。</p>
+    </div>
+    {% endif %}
+    {% for island in islands %}
+    <div data-visible-island="{{ island.slug }}" hidden>
+      <p><strong>寄港参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。上限は{{ max_score }}点で、高いほど{{ island.name }}に寄港しやすいという試算です。×は公式の欠航発表を意味しません。</p>
+      <p><strong>朝と昼の違い</strong>　朝は東京から島へ向かう便、昼は島から東京へ戻る便です。日付は寄港予定日、波高の時刻は{{ island.name }}沖の予報時刻です。</p>
+      <p>予報に欠測がある場合や学習範囲を外れる場合は判定を保留します。</p>
+    </div>
+    {% endfor %}
+    <div data-visible-island="hachijo">
     <p><strong>運航参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。上限は{{ max_score }}点で、高いほど八丈島へ到着しやすいという試算です。×でも公式の欠航発表を意味しません。</p>
-    <p><strong>表示下限</strong>　八丈島着の当日〜3日前は{{ score_floors[0] }}点、4〜6日前は{{ score_floors[1] }}点、7〜11日前は{{ score_floors[2] }}点です。先の予報ほど不確かさが大きいため、低い点数はこの下限にまとめています。点数は実際の運航確率を示すものではありません。</p>
     <p><strong>計算方法</strong>　三宅島・御蔵島・八丈島の波高と波周期、この3島の往復5地点の最大波高、八丈島の海面気圧から、ロジスティック回帰で欠航の見込みを計算します。到着4〜6日前は、最大波高を往路3地点に絞って学習したモデルとも比較し、欠航リスクが高い方を採用します。（1 − 欠航の推定値）× 100 を計算し、表示の上下限を適用します。根拠欄には、学習時の平均条件での標準点と、波高・波周期・海面気圧による加減点を示します。飛行機とは別のモデルです。</p>
-    <p><strong>表示の範囲</strong>　東京発の大型客船が八丈島に寄港できるかを扱います。三宅島・御蔵島の寄港可否や復路の運航は判定しません。欠航リスクは推定値が20%未満なら低め、20%以上50%未満なら注意、50%以上なら高めと表記します。気圧だけが学習時の最高値を超える場合は、その最高値で計算します。その他の範囲外は判定を保留します。</p>
+    <p><strong>表示の範囲</strong>　東京発の大型客船が八丈島に寄港できるかを扱います。{% if islands %}三宅島・御蔵島の試算は各島のタブで確認できます。{% endif %}欠航リスクは推定値が20%未満なら低め、20%以上50%未満なら注意、50%以上なら高めと表記します。気圧だけが学習時の最高値を超える場合は、その最高値で計算します。その他の範囲外は判定を保留します。</p>
     <p><strong>運航情報</strong>　東海汽船の運航情報を更新時に確認し、八丈島行きの欠航が発表された便はスコアを非表示にします。天候の調査中はスコアにその旨を添えます。お知らせがない場合も、運航が確定したとは限りません。</p>
     <p>当日分は前夜の出港前に保存した予報を当日中掲載します。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
+    </div>
+    <p><strong>表示下限</strong>　寄港予定日の当日〜3日前は{{ score_floors[0] }}点、4〜6日前は{{ score_floors[1] }}点、7〜11日前は{{ score_floors[2] }}点です。先の予報ほど不確かさが大きいため、低い点数はこの下限にまとめています。点数は実際の運航確率を示すものではありません。</p>
   </details>
 </header>
+{% if islands %}{% include "ferry/_islands.html" %}{% endif %}
+<div id="island-hachijo" data-visible-island="hachijo">
 {% import "ferry/_board.html" as forecast with context %}
 {% if ferry %}
   {{ forecast.board() }}
@@ -55,6 +82,21 @@
     <a href="../">飛行機の運航目安へ</a>
   </div>
 </nav>
+<details id="study" class="sea-guide">
+  <summary>到着までの日数と予測精度</summary>
+  <div>
+    <p>2026年4月14日〜12月19日着の250便で、各時点の予測と実績のずれを調べました。ブライアスコアは小さいほど高精度です。表は表示の上下限や判定保留を適用する前の検証値です。到着4〜6日前は2モデルを併用しました。比較と選定に同じ期間を使っているため、今後の精度には幅があります。到着8日前の精度は過去の平均欠航率を使う場合とほぼ同じで、9〜11日前の精度はそれを下回りました。</p>
+    <table class="ferry-sea-table">
+      <thead><tr><th>予測時点</th><th>運航目安</th><th>平均欠航率のみ</th></tr></thead>
+      <tbody>{% for risk,climate in horizon %}
+        <tr><td>到着{{ loop.index }}日前</td><td>{{ "%.5f"|format(risk) }}</td><td>{{ "%.5f"|format(climate) }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    <p>東京出港日は八丈島到着日の前日です。過去の月ごとに、それ以前のデータで学習したモデルを検証しました。現在は2025年11月18日〜2026年11月29日着の371便で学習したモデルを使っています。予報は随時更新され、係数は固定です。</p>
+  </div>
+</details>
+</div>
+{% if ferry and islands %}{% include "ferry/_overview.html" %}{% endif %}
 {% if ferry %}
 <dialog class="flight-dialog" id="ferry-dialog" aria-labelledby="dialog-title">
   <div class="dialog-header"><div><p id="dialog-caption" class="dialog-eyebrow"></p><h3 id="dialog-title">便の詳細</h3></div><button type="button" class="dialog-close" aria-label="閉じる" autofocus>×</button></div>
@@ -70,22 +112,9 @@
   </section>
 </dialog>
 {% endif %}
-<details id="study" class="sea-guide">
-  <summary>到着までの日数と予測精度</summary>
-  <div>
-    <p>2026年4月14日〜12月19日着の250便で、各時点の予測と実績のずれを調べました。ブライアスコアは小さいほど高精度です。表は表示の上下限や判定保留を適用する前の検証値です。到着4〜6日前は2モデルを併用しました。比較と選定に同じ期間を使っているため、今後の精度には幅があります。到着8日前の精度は過去の平均欠航率を使う場合とほぼ同じで、9〜11日前の精度はそれを下回りました。</p>
-    <table class="ferry-sea-table">
-      <thead><tr><th>予測時点</th><th>運航目安</th><th>平均欠航率のみ</th></tr></thead>
-      <tbody>{% for risk,climate in horizon %}
-        <tr><td>到着{{ loop.index }}日前</td><td>{{ "%.5f"|format(risk) }}</td><td>{{ "%.5f"|format(climate) }}</td></tr>
-      {% endfor %}</tbody>
-    </table>
-    <p>東京出港日は八丈島到着日の前日です。過去の月ごとに、それ以前のデータで学習したモデルを検証しました。現在は2025年11月18日〜2026年11月29日着の371便で学習したモデルを使っています。予報は随時更新され、係数は固定です。</p>
-  </div>
-</details>
 <footer class="ferry-footer">
-  <p>運航情報・時刻表　<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船</a>（<a href="https://www.odpt.org/" rel="noreferrer">公共交通オープンデータセンター</a>提供、当サイトで加工）{% if odpt_checked %}　時刻表取得 {{ odpt_timetable_at or updated_at }}（日本時間）{% endif %}</p>
-  <p>公共交通データの正確性・完全性は保証されていません。表示については<a href="https://forms.gle/7m2JsHjdi2dNe4Rk6" rel="noreferrer">サイト運営者にお問い合わせください</a>。交通事業者への直接のお問い合わせはお控えください。</p>
+  <p data-visible-island="hachijo overview">八丈島の運航情報・時刻表　<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船</a>（<a href="https://www.odpt.org/" rel="noreferrer">公共交通オープンデータセンター</a>提供、当サイトで加工）{% if odpt_checked %}　時刻表取得 {{ odpt_timetable_at or updated_at }}（日本時間）{% endif %}</p>
+  <p data-visible-island="hachijo overview">公共交通データの正確性・完全性は保証されていません。表示については<a href="https://forms.gle/7m2JsHjdi2dNe4Rk6" rel="noreferrer">サイト運営者にお問い合わせください</a>。交通事業者への直接のお問い合わせはお控えください。</p>
   <p>運航実績の集計に「東京諸島の運航記録」を利用しています。</p>
   <p>予報　気象庁・ECMWF・Météo-France・Copernicus Marine（<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>、加工）</p>
 </footer>
@@ -93,5 +122,5 @@
 {% if ferry %}
 <script id="ferry-data" type="application/json">{{ payload|tojson }}</script>
 {% endif %}
-<script src="../static/ferry/app.js?v=4"></script>
+<script src="../static/ferry/app.js?v=7"></script>
 </body></html>

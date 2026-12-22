@@ -94,20 +94,23 @@ function detail(){
  `<div class="note">${p.hs==null?'「—」は提供範囲外です。':'波高はECMWF、風浪とうねりはMétéo-Franceの予報です。流向は海流が進む方向です。'}</div>`
 }
 const dialog=$('ferry-dialog')
-function openDetail(i){
+function openDetail(i,port='hachijo',overview=false){
+ const stop=port!=='hachijo'
  trip=i
- point=9
+ point={miyake:5,mikura:6,hachijo:9}[port]
  metric='ec_hs'
  const t=trips[trip]
- $('dialog-caption').textContent=md(t.arr)+' 八丈島着　3400便'
- $('dialog-title').textContent=i<3?'運航目安の根拠':'地点別の海況'
+ $('dialog-caption').textContent=md(t.arr)+' '+(stop?$('island-'+port).dataset.name+'寄港':'八丈島着　3400便')
+ const proof=i<3?$('proof-'+(stop?port+'-':'')+i).content:
+  overview?$('island-'+port).querySelectorAll('.week-day')[i-3]?.querySelector('.ferry-proof'):null
+ $('dialog-title').textContent=proof?(stop?'寄港の目安と根拠':'運航目安の根拠'):'地点別の海況'
  const slot=$('dialog-proof')
  slot.replaceChildren()
- slot.hidden=i>=3
- if(i<3)slot.append($('proof-'+i).content.cloneNode(true))
+ slot.hidden=!proof
+ if(proof)slot.append(proof.cloneNode(true))
  const banner=$('chart-alerts')
  banner.replaceChildren()
- if(i>=3){
+ if(i>=3&&!stop&&!proof){
   const notice=app.querySelector(`[data-proof="${i}"] .sea-notices`)
   if(notice)banner.append(notice.cloneNode(true))
  }
@@ -123,12 +126,36 @@ if(dialog){
   const r=dialog.getBoundingClientRect()
   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
  })
+ all('[data-overview-show]').forEach(b=>b.onclick=()=>openDetail(+b.dataset.overviewShow,b.dataset.target,true))
+ all('[data-stop-show]').forEach(b=>b.onclick=()=>openDetail(+b.dataset.stopShow,b.dataset.port))
  all('[data-show]').forEach(b=>b.onclick=()=>openDetail(+b.dataset.show))
  all('#metric button').forEach(b=>b.onclick=()=>{metric=b.dataset.m;chart()})
+}
+// Keep one canonical URL. A legacy date link always opens the Hachijo detail.
+const picker=$('island-switch')
+const choices=all('#island-switch button')
+const preference='sango.island'
+function selectIsland(slug){
+ if(!picker)return
+ if(!choices.some(b=>b.dataset.island===slug))slug='hachijo'
+ choices.forEach(b=>pressed(b,b.dataset.island===slug))
+ all('[data-visible-island]').forEach(el=>el.hidden=!el.dataset.visibleIsland.split(' ').includes(slug))
+}
+if(picker){
+ let initial='hachijo'
+ try {initial=localStorage.getItem(preference)||initial} catch {}
+ selectIsland(location.hash?'hachijo':initial)
+ for(const b of choices)b.onclick=()=>{
+  selectIsland(b.dataset.island)
+  try {localStorage.setItem(preference,b.dataset.island)} catch {}
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search)
+ }
+ picker.hidden=false
 }
 function route(){
  if(dialog?.open)dialog.close()
  const found=all('details.week-day, details.sea-guide, #mechanism, .ferry-today>details, article.forecast-tile').find(d=>'#'+d.id===location.hash)
+ if(location.hash)selectIsland('hachijo')
  if(found){
   if(found.matches('details'))found.open=true
   found.scrollIntoView()
@@ -152,6 +179,10 @@ function dateLabels(){
    el.removeAttribute('data-odpt-until')
   }
  }
+ all('[data-call-saved]').forEach(el=>el.hidden=el.dataset.callSaved!==today)
+ all('[data-overview-today]').forEach(el=>el.hidden=el.dataset.overviewToday!==today)
+ all('[data-overview-date]').forEach(el=>el.hidden=el.dataset.overviewDate<today)
+ all('[data-call-date]').forEach(el=>el.hidden=el.dataset.callDate<=today)
  const notice=$('arrival-notice')
  if(notice)notice.hidden=today!==notice.dataset.arrival
  if(!data)return

@@ -1,10 +1,14 @@
 # 三御八航路の運航目安
 
-[大型客船のページ](https://toyo1621.github.io/8jo-flight-forecast-bot/ferry/)には、東京発3400便の当日着分と翌日から11日先までの予報を掲載する。表示と日付別リンク `#ferry-YYYY-MM-DD` は八丈島着の日付（日本時間）に統一する。通常は前日22時30分に竹芝を出港し、翌朝8時55分に八丈島に到着する。臨時便や時刻変更は[東海汽船の時刻表](https://www.tokaikisen.co.jp/boarding/timetable/)で確認する。
+三宅島・御蔵島・八丈島の[大型客船のページ](https://toyo1621.github.io/8jo-flight-forecast-bot/38/)は `/38/` に統一する。旧 `/ferry/` は新ページへの転送専用とし、JavaScriptが有効な環境ではクエリと日付別リンク `#ferry-YYYY-MM-DD` も引き継ぐ。
+
+八丈島着については東京発3400便の当日着分と翌日から11日先までの予報を掲載する。表示と日付別リンクには八丈島着の日付（日本時間）を使う。通常は前日22時30分に竹芝を出港し、翌朝8時55分に八丈島に到着する。臨時便や時刻変更は[東海汽船の時刻表](https://www.tokaikisen.co.jp/boarding/timetable/)で確認する。
+
+[三宅島・御蔵島の朝・昼別の試算と検証結果](ferry-islands.md)も参照。以下の公式情報と運航スコアの説明は八丈島着を対象とする。
 
 ## 更新
 
-既存の Pages ビルドで `flight_forecast.build_static` が `ferry.render_ferry` を呼び、`dist/ferry/index.html` を出力する。Cloudflare と GitHub Actions の既存の更新枠を使う。別の Cron、データベースへの書き込み、閲覧時の気象 API 呼び出しは不要。飛行機の公開 API や監視判定に船のデータは加えない。
+既存の Pages ビルドで `flight_forecast.build_static` が `ferry.render_ferry` を呼び、`dist/38/index.html` を出力する。トップページの導線、canonical、サイトマップはすべて新URLを参照する。Cloudflare と GitHub Actions の既存の更新枠を使う。別の Cron、データベースへの書き込み、閲覧時の気象 API 呼び出しは不要。飛行機の公開 API や監視判定に船のデータは加えない。
 
 - `ferry_weather.py` が Open-Meteo 経由で ECMWF WAM の有義波高・周期・波向と八丈島の海面気圧を取得する。気圧は到着1〜2日前に気象庁 MSM、3〜10日前に GSM、11日前と気象庁の欠測時に ECMWF IFS を使う。Météo-France の風浪・うねりと表層流速は参考表示用。
 - 必須値の欠測は該当日を「予報なし」とする。取得全体が失敗した場合は船のページで案内し、飛行機の公開は続ける。定期ビルドのログで「大型客船の予報」「この着便の海況」を確認できる。
