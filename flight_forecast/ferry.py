@@ -55,8 +55,16 @@ FEATURES = {
 }
 
 
-def _score_label(score):
-    return "<0.1" if score < 0.05 else f"{min(score, MAX_SCORE):.1f}"
+def _score_floor(days_to_arrival):
+    if days_to_arrival <= 3:
+        return 2.0
+    if days_to_arrival <= 6:
+        return 7.0
+    return 10.0
+
+
+def _display_score(value, floor):
+    return max(floor, min(value, MAX_SCORE))
 
 
 def _notice(arrival, now, notices):
@@ -88,15 +96,22 @@ def _notice(arrival, now, notices):
     return {}
 
 
-def _display_deductions(score, deductions):
-    """Distribute tenths by largest remainder to match the displayed score."""
-    target = round((MAX_SCORE - round(score, 1)) * 10)
-    tenths = {name: int(value * 10) for name, value in deductions.items()}
-    order = sorted(deductions, key=lambda k: deductions[k] * 10 - tenths[k], reverse=True)
-    remainder = target - sum(tenths.values())
-    for key in order[:remainder]:
-        tenths[key] += 1
-    return {name: value / 10 for name, value in tenths.items()}
+def _display_parts(row, score, floor):
+    """Compare pressure last and split the wave effect across both orders."""
+    def tenths(value):
+        return round(round(_display_score(value, floor), 1) * 10)
+
+    base = tenths(row["avg"])
+    waves = row["wave_scores"]
+    neutral = tenths(waves["both"])
+    height_first = tenths(waves["height"]) - base
+    height_last = neutral - tenths(waves["period"])
+    height = round((height_first + height_last) / 2)
+    return {
+        "波高": height / 10,
+        "波周期": (neutral - base - height) / 10,
+        "海面気圧": (tenths(score) - neutral) / 10,
+    }
 
 
 def _decision(row, notice):
@@ -133,33 +148,36 @@ def _decision(row, notice):
             + " が学習範囲外のため、参考スコアを保留します。欠航を意味する表示ではありません。",
         }
     raw = 100 * (1 - row["risk"])
-    score = min(raw, MAX_SCORE)
-    deductions = _display_deductions(score, row["deductions"])
-    label = max(deductions, key=deductions.get)
-    if not deductions[label]:
-        short = "表示上の減点なし"
-        reason = f"表示上限の{MAX_SCORE:.1f}点です。"
-    elif label == "基準点との差":
-        short = f"基準点との差 −{deductions[label]:.1f}点"
-        reason = "上限と基準点の差が減点の中で最も大きくなっています。"
+    # lead counts days to departure. Today's saved forecast also has lead=0.
+    floor = _score_floor(row["lead"] + 1)
+    score = _display_score(raw, floor)
+    parts = _display_parts(row, score, floor)
+    label = max(parts, key=lambda key: abs(parts[key]))
+    if not parts[label]:
+        short = "標準点と同じ"
+        reason = "各項目の変化は表示上0.0点です。"
     else:
-        short = f"{label} −{deductions[label]:.1f}点"
-        reason = f"最も大きな減点は{label}です。"
-    risk = "低め" if score > 80 else "注意" if score > 50 else "高め"
+        value = parts[label]
+        sign = "＋" if value > 0 else "−"
+        short = f"{label} {sign}{abs(value):.1f}点"
+        reason = f"最も大きな{'加点' if value > 0 else '減点'}は{label}です。"
+    risk = "低め" if raw > 80 else "注意" if raw > 50 else "高め"
     return {
         "score": score,
-        "score_label": _score_label(score),
-        "cap_reduction": raw - score,
-        "low": score < 60,
+        "score_label": f"{score:.1f}",
+        "floor_applied": raw < floor,
+        "cap_reduction": max(0.0, raw - MAX_SCORE),
+        "low": raw < 60,
         "official": None,
         "symbol": "◎"
-        if score >= 95
+        if raw >= 95
         else "〇"
-        if score >= 75
+        if raw >= 75
         else "△"
-        if score >= 35
+        if raw >= 35
         else "×",
-        "display_deductions": deductions,
+        "display_parts": parts,
+        "neutral_score": _display_score(row["wave_scores"]["both"], floor),
         "short": short,
         "reason": f"欠航リスクは{risk}。{reason}",
     }
@@ -278,6 +296,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key=""):
         "horizon": HORIZON,
         "official_url": OFFICIAL,
         "max_score": MAX_SCORE,
+        "score_floors": [_score_floor(day) for day in (1, 4, 7)],
         "guide": GUIDE,
     }
     try:

@@ -53,21 +53,24 @@
   {% if d.dual %}
   <p class="ferry-caption">到着{{ d.lead+1 }}日前は、往復と往路のみの2通りで比較し、欠航リスクが高い方を使います。今回は<strong>{{ '往路のみ' if d.outward else '往復' }}のモデル</strong>を採用しました。</p>
   {% endif %}
-  <h5>スコアの内訳 <small>上限{{ max_score }}点からの減点</small></h5>
+  <h5>スコアの内訳 <small>標準点からの加減点</small></h5>
   <dl class="ferry-parts">
-    {% for label,value in d.display_deductions.items() %}
-    <div><dt>{{ label }}</dt><dd{% if value %} class="minus"{% endif %}>{{ "−" if value else "" }}{{ "%.1f"|format(value) }}</dd></div>
+    <div><dt>標準点</dt><dd>{{ "%.1f"|format(d.avg) }}</dd></div>
+    {% for label,value in d.display_parts.items() %}
+    <div><dt>{{ label }}</dt><dd{% if value %} class="{{ 'plus' if value > 0 else 'minus' }}"{% endif %}>{{ '＋' if value > 0 else '−' if value < 0 else '' }}{{ "%.1f"|format(value|abs) }}</dd></div>
     {% endfor %}
   </dl>
-  {% if d.display_deductions["基準点との差"] %}
-  <p class="ferry-caption">平均的な海況に今回の好条件を反映すると基準点は{{ "%.1f"|format(max_score - d.display_deductions["基準点との差"]) }}点です。上限との差を最初に引いています。</p>
+  {% if d.floor_applied %}
+  <p class="ferry-caption">到着までの日数に応じて、表示下限の{{ d.score_label }}点を適用しています。{% if not d.display_parts["海面気圧"] %}平均気圧でも同じ表示になるため、海面気圧の加減点は表示上0.0点です。{% endif %}</p>
   {% endif %}
-  {% if d.parts["海面気圧"] > 0 %}
-  <p class="ferry-caption">高めの海面気圧は、減点を抑える方向に反映しています。</p>
+  {% if d.display_parts["海面気圧"] %}
+  <p class="ferry-caption">同じ波高・波周期で、気圧が学習平均の {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa なら {{ "%.1f"|format(d.neutral_score) }}点。今回の {{ "%.1f"|format(d.pressure_used if d.pressure_used is not none else d.hachijo_msl_hpa) }} hPa を反映すると {{ d.score_label }}点です。</p>
+  {% elif d.score == max_score %}
+  <p class="ferry-caption">平均気圧でも表示上限の{{ max_score }}点に達するため、海面気圧の加減点は0.0点です。</p>
   {% endif %}
   <details class="ferry-method"><summary>内訳の計算方法と学習時の平均値</summary>
-    <p>学習した371便の平均条件に、今回の波高・波周期・海面気圧のうち寄港に有利に働く条件を先に反映します。このときの点数を基準点（上限{{ max_score }}点）とし、上限との差を最初の減点とします。</p>
-    <p>残りの減点は、3項目を全6通りの順序で反映し、各段階で上限を適用した点数の下がり幅を平均したものです。波高には3島の{{ '往路' if d.outward else '往復' }}最大値も含みます。端数は内訳に0.1点単位で配分します。</p>
+    <p>標準点は、採用したモデルの全項目を学習時の平均値にしたときの点数です。往復モデルは89.9点、往路のみのモデルは88.7点です。</p>
+    <p>波高と波周期は、先に反映する順番を入れ替えて点数の変化を平均します。波高には3島の{{ '往路' if d.outward else '往復' }}最大値も含みます。海面気圧は、波の条件をそろえて平均気圧から今回の気圧に変えたときの差です。各段階で表示の上下限を適用し、内訳は0.1点単位で表示します。</p>
     <p>学習時の平均は、三宅島 {{ "%.2f"|format(d.center.miyake_m) }} m・{{ "%.2f"|format(d.center.miyake_s) }} 秒、御蔵島 {{ "%.2f"|format(d.center.mikura_m) }} m・{{ "%.2f"|format(d.center.mikura_s) }} 秒、八丈島 {{ "%.2f"|format(d.center.hachijo_m) }} m・{{ "%.2f"|format(d.center.hachijo_s) }} 秒。{{ '往路' if d.outward else '往復' }}最大 {{ "%.2f"|format(d.center.outmax if d.outward else d.center.allmax) }} m、気圧 {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa です。</p>
     <p>内訳はモデル上の影響を示しています。船会社の判断理由や固定の減点係数を表すものではありません。</p>
   </details>

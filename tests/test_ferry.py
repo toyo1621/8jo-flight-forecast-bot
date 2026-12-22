@@ -110,7 +110,7 @@ def test_yaene_is_for_upcoming_cards_only_and_does_not_change_scores(tmp_path):
     board, _ = make_board(rows, now)
     for before, after in zip(baseline["near"], board["near"], strict=True):
         assert before["yaene"] is None and after["yaene"]
-        for key in ("score", "symbol", "risk", "display_deductions", "sea"):
+        for key in ("score", "symbol", "risk", "display_parts", "sea"):
             assert before[key] == after[key]
     assert all(not row.get("yaene") for row in board["week"])
     cache = tmp_path / "ferry.json"
@@ -177,6 +177,8 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
     ):
         html = render_ferry(now, "https://example.org/project/ferry/")
     assert "三御八航路" in html
+    assert "「あ、しばらく船来てないんだ」" in html
+    assert "それだけでホッとします。" in html
     assert "海況のみ" not in html and "7日以上先" in html
     assert html.count('class="ferry-far"') == 5
     assert html.count('class="week-value') == 8
@@ -187,7 +189,7 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
         assert f'datetime="{trip["arr"]}"' in html
         start = f'data-proof="{trip["lead"]}"'
         proof = html.split(start, 1)[1].split("往復9地点", 1)[0]
-        assert "上限97.0点からの減点" in proof
+        assert "標準点からの加減点" in proof
         assert "押し上げ" not in proof and "押し下げ" not in proof
         assert "計算対象の過去実績" in proof
         assert "371便中、運航285便／欠航86便" in proof
@@ -309,10 +311,10 @@ def test_high_pressure_only_uses_training_limit_without_changing_forecast():
         html = render_ferry(now, "/")
     proof = html.split('id="proof-1"', 1)[1].split("</template>", 1)[0]
     assert "判定保留" not in proof
-    assert "上限97.0点からの減点" in proof
-    assert "上限による調整" not in proof and "−2.9" not in proof
-    assert "高めの海面気圧" in proof and "表示上の減点なし" in html
-    assert proof.split('class="ferry-parts">')[1].split("</dl>")[0].count("<dd>0.0</dd>") == 4
+    assert "標準点からの加減点" in proof
+    assert "平均気圧でも表示上限の97.0点" in proof
+    assert "<dt>標準点</dt><dd>89.9</dd>" in proof
+    assert "<dt>海面気圧</dt><dd>0.0</dd>" in proof
     assert "1029.8 hPa" in proof and "1029.6 hPa" in proof
     assert "運航 10" in proof and "欠航 0" in proof
 
@@ -347,45 +349,111 @@ def test_other_out_of_range_conditions_still_on_hold(conditions):
     assert "history" not in row
 
 
-def test_deduction_display_totals_match_capped_scores_across_training_sample():
+def test_display_floors_follow_arrival_dates_and_preserve_raw_risks():
+    now = datetime(2026, 12, 29, 12, tzinfo=JST)
+    rows = weather(now.date())
+    yesterday = now - timedelta(days=1)
+    saved = weather(yesterday.date())[0]
+    for row in [saved, *rows]:
+        row.update(
+            route=route({5: 4, 6: 4, 9: 4, 13: 4, 14: 4}),
+            miyake_m=4, mikura_m=4, hachijo_m=4, allmax=4,
+            m5w=4, k6w=4, h9w=4, hachijo_msl_hpa=1004.5,
+        )
+    records = {now.date(): {"captured": yesterday.isoformat(), "trip": saved}}
+    board, _ = make_board(rows, now, records=records)
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+        patch("flight_forecast.ferry.load_departures", return_value=records),
+    ):
+        html = render_ferry(now, "/")
+    assert "当日〜3日前は2.0点、4〜6日前は7.0点、7〜11日前は10.0点" in html
+    days = [board["today"], *board["near"], *board["week"]]
+    floors = [2.0] * 4 + [7.0] * 3 + [10.0] * 5
+    for days_out, row in enumerate(days):
+        label = f"{floors[days_out]:.1f}"
+        model = score_trip(row, days_to_arrival=max(1, days_out))
+        assert row["risk"] == model["risk"] > 0.999
+        assert row["floor_applied"] and row["cap_reduction"] == 0
+        assert row["score_label"] == label and row["symbol"] == "×"
+        assert row["display_parts"]["海面気圧"] == 0
+        section = html.split(f'id="ferry-{row["arr"]}"', 1)[1]
+        summary, proof = section.split('data-proof="', 1)
+        if 1 <= days_out <= 3:
+            assert f"<strong>{label}</strong>" in summary
+        else:
+            assert f"×</span>{label}</span>" in summary
+        proof = proof.split("</details>", 1)[0]
+        assert f"× {label} <small>/ 100" in proof
+        assert f"表示下限の{label}点を適用" in proof
+
+
+@pytest.mark.parametrize(("days", "floor"), [(1, 2), (4, 7), (7, 10)])
+def test_signed_display_reconciles_with_capped_score_across_training_sample(days, floor):
     for trip in _training_rows():
-        model = score_trip(trip)
-        decision = _decision({**model, "route": [True]}, {})
-        expected = min(MAX_SCORE, 100 * (1 - model["risk"]))
+        model = score_trip(trip, days_to_arrival=days)
+        decision = _decision({**model, "route": [True], "lead": days - 1}, {})
+        raw = 100 * (1 - model["risk"])
+        expected = max(floor, min(MAX_SCORE, raw))
+        assert decision["floor_applied"] == (raw < floor)
         assert decision["score"] == expected
-        amounts = decision["display_deductions"]
-        assert min(amounts.values()) >= 0
-        assert min(model["deductions"].values()) >= 0
-        assert MAX_SCORE - sum(model["deductions"].values()) == pytest.approx(expected, abs=1e-10)
-        assert sum(amounts.values()) == pytest.approx(MAX_SCORE - round(expected, 1))
-        assert decision["score_label"] == ("<0.1" if expected < 0.05 else f"{expected:.1f}")
-        if expected == MAX_SCORE:
-            assert not any(amounts.values())
-        if trip["hachijo_msl_hpa"] >= model["center"]["hachijo_msl_hpa"]:
-            assert amounts["海面気圧"] == 0
+        amounts = decision["display_parts"]
+        assert round(model["avg"], 1) + sum(amounts.values()) == pytest.approx(
+            round(expected, 1)
+        )
+        assert decision["score_label"] == f"{expected:.1f}"
+        pressure = trip["hachijo_msl_hpa"] - model["center"]["hachijo_msl_hpa"]
+        assert pressure * amounts["海面気圧"] >= 0
+        assert round(decision["neutral_score"], 1) + amounts["海面気圧"] == pytest.approx(
+            round(expected, 1)
+        )
 
 
-def test_favorable_pressure_reduces_deductions_without_showing_a_bonus():
-    # 2026-12-16 arrival. The underlying model score remains 84.9.
+def test_signed_pressure_uses_the_same_waves_once():
     model = score_trip({
         "miyake_m": 2.5, "mikura_m": 2.72, "hachijo_m": 2.62, "allmax": 2.72,
         "miyake_s": 7.2, "mikura_s": 7.6, "hachijo_s": 7.8, "hachijo_msl_hpa": 1023.6,
     })
-    decision = _decision({**model, "route": [True]}, {})
-    assert model["parts"]["海面気圧"] > 0
-    assert decision["score_label"] == "84.9" and decision["short"] == "波高 −11.7点"
-    assert decision["display_deductions"] == {
-        "基準点との差": 0, "波高": 11.7, "波周期": 0.4, "海面気圧": 0,
+    decision = _decision({**model, "route": [True], "lead": 0}, {})
+    assert decision["score_label"] == "84.9" and decision["short"] == "波高 −33.2点"
+    assert decision["display_parts"] == {
+        "波高": -33.2, "波周期": -1.1, "海面気圧": 29.3,
     }
 
 
-def test_mean_conditions_have_only_a_baseline_deduction():
+def test_mean_conditions_show_only_the_standard_score():
     model = score_trip(score_trip(_training_rows()[0])["center"])
-    decision = _decision({**model, "route": [True]}, {})
+    decision = _decision({**model, "route": [True], "lead": 0}, {})
     assert decision["score_label"] == "89.9"
-    assert decision["display_deductions"] == {
-        "基準点との差": 7.1, "波高": 0, "波周期": 0, "海面気圧": 0,
-    }
+    assert decision["display_parts"] == {"波高": 0, "波周期": 0, "海面気圧": 0}
+
+
+def test_pressure_bonus_on_december_28_uses_selected_model_and_no_extra_points():
+    now = datetime(2026, 12, 22, 18, tzinfo=JST)
+    rows = weather(now.date())
+    # Wave forecasts saved on Dec 22 at 18:18 JST.
+    rows[5].update(
+        miyake_m=2.24, mikura_m=2.28, hachijo_m=1.74, allmax=2.28,
+        miyake_s=6.55, mikura_s=6.2, hachijo_s=6.55, hachijo_msl_hpa=1022.8,
+        m5w=2.24, k6w=2.28, h9w=1.74,
+        route=route({5: 2.24, 6: 2.28, 9: 1.74, 13: 2.06, 14: 2.06}),
+    )
+    for point, period in zip(rows[5]["route"][2:5], (6.55, 6.2, 6.55), strict=True):
+        point["ec_t"] = period
+    row = make_board(rows, now)[0]["week"][2]
+    assert row["outward"] and round(row["avg"], 1) == 88.7
+    assert row["score_label"] == "95.8"
+    assert row["display_parts"] == {"波高": 2, "波周期": -5.3, "海面気圧": 10.4}
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+    ):
+        html = render_ferry(now, "/")
+    proof = html.split('data-proof="5"', 1)[1].split("</details>", 1)[0]
+    assert '<dt>海面気圧</dt><dd class="plus">＋10.4</dd>' in proof
+    assert '1015.1 hPa なら 85.4点' in proof
+    assert '1022.8 hPa を反映すると 95.8点' in proof
 
 
 def test_dual_model_applies_by_arrival_day_and_keeps_actual_sea_data():
