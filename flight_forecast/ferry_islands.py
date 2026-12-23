@@ -49,6 +49,10 @@ def wave_inputs(point):
     return inputs
 
 
+def mikura_am_risk(inputs):
+    return predict(_models()["mikura_am"]["next"], inputs)
+
+
 def mikura_pm_risk(inputs):
     return predict(_models()["mikura_pm"]["next"], inputs)
 

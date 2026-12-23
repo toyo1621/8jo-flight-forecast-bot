@@ -132,3 +132,49 @@ def test_miyake_counts_calls_separately_without_mixing_islands(
     assert result["total"]["n"] == 2
     assert result["total"]["base"]["brier"] == pytest.approx(0.29)
     assert result["total"]["trial"]["brier"] == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_v2_only_compares_calls_with_all_three_predictions(
+    tmp_path, monkeypatch, capsys, use_cache
+):
+    outcomes = tmp_path / "outcomes.csv"
+    outcomes.write_text("date,mikura_am,mikura_pm\n2026-12-24,0,1\n2026-12-25,0,\n")
+    values = {"base": 0.1, "prior": 0.3, "trial": 0.6}
+    first = {
+        "arr": "2026-12-24",
+        "captured": "2026-12-23T21:00:00+09:00",
+        "am": values,
+        "pm": values,
+    }
+    second = {
+        "arr": "2026-12-25",
+        "captured": "2026-12-24T22:00:00+09:00",
+        "am": {**values, "prior": None},
+        "pm": values,
+    }
+    if use_cache:
+        source = tmp_path / "cache.json"
+        source.write_text(
+            json.dumps({"_mikura_trial_v2": {r["arr"]: r for r in (first, second)}})
+        )
+    else:
+        source = tmp_path / "actions.log"
+        rows = [
+            first,
+            {**second, "captured": "2026-12-24T20:00:00+09:00", "am": values},
+            second,
+        ]
+        source.write_text(
+            "".join(f"MIKURA_TRIAL_V2 {json.dumps(r)}\n" for r in rows)
+            + entry(24, "2026-12-23T13:29:59Z", 0.8, 0.9)
+        )
+    monkeypatch.setattr(
+        "sys.argv", ["compare_trial.py", str(source), str(outcomes), "--version", "2"]
+    )
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["total"]["n"] == 2
+    assert result["total"]["prior"]["brier"] == pytest.approx(0.29)
+    assert result["am"]["base"]["missed"] == result["pm"]["trial"]["false_alerts"] == 1
+    assert result["am"]["trial"]["missed"] == 0

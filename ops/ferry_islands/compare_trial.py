@@ -1,4 +1,4 @@
-"""Compare Mikura noon or Miyake morning/noon predictions in an Actions log or cache against confirmed calls."""
+"""Compare paired Mikura or Miyake predictions in an Actions log or cache against confirmed calls."""
 
 import argparse
 import csv
@@ -10,9 +10,9 @@ JST = timezone(timedelta(hours=9))
 DEPARTURE = time(22, 30)
 
 
-def log_records(lines, island="mikura"):
+def log_records(lines, island="mikura", version=1):
     for line in lines:
-        _, marker, payload = line.partition(f"{island.upper()}_TRIAL_V1 ")
+        _, marker, payload = line.partition(f"{island.upper()}_TRIAL_V{version} ")
         if marker:
             yield json.loads(payload)
 
@@ -45,18 +45,12 @@ def metrics(pairs):
     }
 
 
-def _summary(pairs):
-    return {
-        "n": len(pairs),
-        "base": metrics([(p, y) for p, _, y in pairs]),
-        "trial": metrics([(q, y) for _, q, y in pairs]),
-    }
-
-
-def compare(records, outcomes, island="mikura"):
+def compare(records, outcomes, island="mikura", version=1):
     latest = latest_pairs(records)
     seen = set()
-    legs = ("am", "pm") if island == "miyake" else ("pm",)
+    noon_only = island == "mikura" and version == 1
+    legs = ("pm",) if noon_only else ("am", "pm")
+    models = ("base", "prior", "trial") if version == 2 else ("base", "trial")
     pairs = {leg: [] for leg in legs}
     for row in csv.DictReader(outcomes):
         arr = date.fromisoformat(row["date"])
@@ -70,16 +64,24 @@ def compare(records, outcomes, island="mikura"):
             outcome = row[f"{island}_{leg}"]
             if outcome not in ("0", "1"):
                 continue
-            data = record.get(leg, {}) if island == "miyake" else record
-            p, q = data.get("base"), data.get("trial")
-            if all(type(x) in (int, float) and 0 <= x <= 1 for x in (p, q)):
-                pairs[leg].append((p, q, 1 - int(outcome)))
-    if island == "mikura":
-        return _summary(pairs["pm"])
+            data = record if noon_only else record.get(leg, {})
+            # Keep the same set of calls for every model in this comparison.
+            values = [data.get(k) for k in models]
+            if all(type(x) in (int, float) and 0 <= x <= 1 for x in values):
+                pairs[leg].append((data, 1 - int(outcome)))
+
+    def summary(calls):
+        return {
+            "n": len(calls),
+            **{k: metrics([(data[k], y) for data, y in calls]) for k in models},
+        }
+
+    if noon_only:
+        return summary(pairs["pm"])
     return {
-        "am": _summary(pairs["am"]),
-        "pm": _summary(pairs["pm"]),
-        "total": _summary(pairs["am"] + pairs["pm"]),
+        "am": summary(pairs["am"]),
+        "pm": summary(pairs["pm"]),
+        "total": summary(pairs["am"] + pairs["pm"]),
     }
 
 
@@ -90,16 +92,31 @@ def main():
     )
     parser.add_argument("outcomes", type=Path)
     parser.add_argument("--island", choices=("mikura", "miyake"), default="mikura")
+    parser.add_argument(
+        "--version",
+        type=int,
+        choices=(1, 2),
+        default=1,
+        help="Mikura v1 is noon only, v2 compares all three estimates for both calls",
+    )
     args = parser.parse_args()
+    if args.version == 2 and args.island != "mikura":
+        parser.error("version 2 is only available for Mikura")
     with (
         args.source.open(encoding="utf-8-sig") as source,
         args.outcomes.open(encoding="utf-8-sig", newline="") as outcomes,
     ):
         if args.source.suffix == ".json":
-            records = json.load(source).get(f"_{args.island}_trial_v1", {}).values()
+            records = (
+                json.load(source)
+                .get(f"_{args.island}_trial_v{args.version}", {})
+                .values()
+            )
         else:
-            records = log_records(source, args.island)
-        print(json.dumps(compare(records, outcomes, args.island), indent=2))
+            records = log_records(source, args.island, args.version)
+        print(
+            json.dumps(compare(records, outcomes, args.island, args.version), indent=2)
+        )
 
 
 if __name__ == "__main__":

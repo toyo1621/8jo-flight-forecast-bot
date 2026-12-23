@@ -231,3 +231,20 @@ def test_miyake_shadow_peak_uses_departure_day_22_through_arrival_05(forecasts):
     heights[26] = None
     again = fetch_ferry_weather(TODAY, session=_session(*forecasts))[0]
     assert again == {**trips[0], "miyake_night_peak": None}
+
+
+def test_mikura_optional_inputs_use_the_same_run_and_two_distinct_dates(forecasts):
+    waves, _, _ = forecasts
+    waves[2]["hourly"]["wave_height"][27:34] = [1, 2, 3, 4, 3, 2, 1]
+    waves[2]["hourly"]["wave_direction"][28] = None
+    waves[2]["hourly"]["wave_height"][54] = 2.58
+    client = _session(*forecasts)
+    first, *later = fetch_ferry_weather(TODAY, session=client)
+    assert client.get.call_count == 3
+    window = first["mikura_window"]
+    assert [p["hr"] for p in window] == list(range(3, 10))
+    assert [p["ec_hs"] for p in window] == [1, 2, 3, 4, 3, 2, 1]
+    assert window[1]["ec_d"] is None
+    assert window[3]["ec_hs"] == first["k6w"]
+    assert first["mikura_lead2"] == {"arr": "2027-01-02", "height": 2.58}
+    assert all("mikura_window" not in t and "mikura_lead2" not in t for t in later)
