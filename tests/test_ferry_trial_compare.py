@@ -84,3 +84,51 @@ def test_compare_cli_reads_only_trial_cache(tmp_path, monkeypatch, capsys):
     assert result["n"] == 1
     assert result["base"]["missed"] == 1
     assert result["trial"]["brier"] == pytest.approx(0.09)
+
+
+@pytest.mark.parametrize("use_cache", [False, True])
+def test_miyake_counts_calls_separately_without_mixing_islands(
+    tmp_path, monkeypatch, capsys, use_cache
+):
+    csv = tmp_path / "outcomes.csv"
+    csv.write_text("date,miyake_am,miyake_pm\n2026-12-24,0,1\n2026-12-25,1,\n")
+    pair = {"base": 0.3, "trial": 0.5}
+    first = {
+        "arr": "2026-12-24",
+        "captured": "2026-12-23T13:29:00Z",
+        "am": pair,
+        "pm": pair,
+    }
+    second = {
+        "arr": "2026-12-25",
+        "captured": "2026-12-24T13:00:00Z",
+        "am": {},
+        "pm": pair,
+    }
+    if use_cache:
+        source = tmp_path / "cache.json"
+        source.write_text(
+            json.dumps({"_miyake_trial_v1": {r["arr"]: r for r in (first, second)}})
+        )
+    else:
+        source = tmp_path / "actions.log"
+        rows = [
+            first,
+            second,
+            {**second, "captured": "2026-12-24T12:00:00Z", "am": pair},
+            {**first, "captured": "2026-12-23T13:30:00Z", "pm": {}},
+        ]
+        source.write_text(
+            "".join(f"job MIYAKE_TRIAL_V1 {json.dumps(r)}\n" for r in rows)
+            + entry(24, "2026-12-23T13:29:59Z", 0.8, 0.9)
+        )
+    monkeypatch.setattr(
+        "sys.argv", ["compare_trial.py", str(source), str(csv), "--island", "miyake"]
+    )
+    main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["am"]["n"] == result["pm"]["n"] == 1
+    assert result["am"]["base"]["missed"] == result["pm"]["trial"]["false_alerts"] == 1
+    assert result["total"]["n"] == 2
+    assert result["total"]["base"]["brier"] == pytest.approx(0.29)
+    assert result["total"]["trial"]["brier"] == pytest.approx(0.25)

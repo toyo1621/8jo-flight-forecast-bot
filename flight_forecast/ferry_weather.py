@@ -129,6 +129,14 @@ def _trip(today, lead, wam, air, extras):
         "points": [],
         "route": [],
     }
+    if lead == 0:
+        # Optional for the Miyake shadow run only. Use the same hourly WAM response
+        # as the route, from 22:00 JST on departure day through 05:00 on arrival.
+        night = [
+            _value(wam[1], index, "wave_height", "m")
+            for index in range(start - 2, start + 6)
+        ]
+        trip["miyake_night_peak"] = max(night) if None not in night else None
     outbound = {}
     for hour, site in PASSAGES:
         index = start + hour

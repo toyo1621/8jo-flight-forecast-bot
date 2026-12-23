@@ -53,17 +53,27 @@ def mikura_pm_risk(inputs):
     return predict(_models()["mikura_pm"]["next"], inputs)
 
 
-def _call(key, hour, points, trip, peak):
+def miyake_risk(leg, inputs):
+    return predict(_models()["miyake_" + leg]["next"], inputs)
+
+
+def route_inputs(trip):
+    """Share the public five-point wave maximum with the pre-departure trial."""
+    points = {p["hr"]: p for p in trip["route"] if p["hr"] in ORIGINAL}
+    heights = [points.get(hr, {}).get("ec_hs") for hr in ORIGINAL]
+    return points, {
+        "w5": points.get(5, {}).get("ec_hs"),
+        "peak": None if None in heights else max(heights),
+        "pressure": trip.get("hachijo_msl_hpa"),
+    }
+
+
+def _call(key, hour, points, trip, route):
     point = points.get(hour, {})
     stages = _models()[key]
     # lead=0 means tomorrow's call. Only that lead has validated direction data.
     model = stages["next"] if not trip["lead"] else stages.get("later", stages["next"])
-    inputs = {
-        **wave_inputs(point),
-        "w5": points.get(5, {}).get("ec_hs"),
-        "peak": peak,
-        "pressure": trip.get("hachijo_msl_hpa"),
-    }
+    inputs = {**wave_inputs(point), **route}
     score = None
     if 0 <= trip["lead"] < SCORE_DAYS and inputs["height"] is not None:
         risk = predict(model, inputs)
@@ -81,20 +91,18 @@ def _call(key, hour, points, trip, peak):
 
 
 def _day(trip, slug, am, pm):
-    points = {p["hr"]: p for p in trip["route"] if p["hr"] in ORIGINAL}
-    heights = [points.get(hr, {}).get("ec_hs") for hr in ORIGINAL]
-    peak = None if None in heights else max(heights)
+    points, route = route_inputs(trip)
     day = date.fromisoformat(trip["arr"])
     return {
         "arr": trip["arr"],
         "date": day.strftime("%m/%d") + "（" + "月火水木金土日"[day.weekday()] + "）",
         "departure": date.fromisoformat(trip["dep"]).strftime("%m/%d"),
         "lead": trip["lead"],
-        "peak": peak,
-        "pressure": trip.get("hachijo_msl_hpa"),
+        "peak": route["peak"],
+        "pressure": route["pressure"],
         "calls": [
-            _call(slug + "_am", am, points, trip, peak),
-            _call(slug + "_pm", pm, points, trip, peak),
+            _call(slug + "_am", am, points, trip, route),
+            _call(slug + "_pm", pm, points, trip, route),
         ],
     }
 

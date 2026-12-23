@@ -80,7 +80,9 @@ def test_parallel_cache_rollover_and_no_shadow_data_in_page(tmp_path, capsys):
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
     ):
         page = render_ferry(NOW, "/", cache=path)
-    record = json.loads(capsys.readouterr().out.split("MIKURA_TRIAL_V1 ")[1])
+    record = json.loads(
+        capsys.readouterr().out.split("MIKURA_TRIAL_V1 ")[1].splitlines()[0]
+    )
     assert record["trial"] > record["base"]
     assert str(record["trial"]) not in page and TRIAL_KEY not in page
     last = NOW + timedelta(minutes=59)

@@ -184,6 +184,58 @@ def mikura_trial(src, predictions):
     )
 
 
+def miyake_trial(src):
+    """Reproduce the next-day comparison with the same archived hourly wave run."""
+    hours = ["w22", "w23", "w0", "w1", "w2", "w3", "w4", "w5"]
+    night = pd.read_csv(P / "miyake_night.csv", parse_dates=["date"])
+    if (
+        night.date.duplicated().any()
+        or not night[hours].apply(lambda values: values.between(0, 40)).all().all()
+    ):
+        raise ValueError("Expected one complete 22:00–05:00 forecast per arrival")
+    archive = src[src.lead == 1].merge(
+        night[["date", "source", *hours]],
+        on=["date", "source", "w5"],
+        validate="one_to_one",
+        how="left",
+    )
+    if archive[hours].isna().any().any():
+        raise ValueError(
+            "Night and route forecasts must match in date, run and 05:00 height"
+        )
+    archive["night_drop"] = (archive[hours].max(axis=1) - archive.w5).round(6)
+    archive["day_drop"] = (archive.w5 - archive.w14).clip(lower=0).round(6)
+    fields = FEATURES["morning"]
+    variants = {"night": fields + ["night_drop"], "daytime": fields + ["day_drop"]}
+    params, folds = {}, []
+    for leg in ("am", "pm"):
+        frame = prepare(archive, "miyake_" + leg)
+        params[leg] = {k: coefficients(frame, v) for k, v in variants.items()}
+        test = frame[frame.source != "previous_day1"]
+        for month, group in test.groupby(test["asof"].dt.to_period("M")):
+            tr = frame[frame.date < month.start_time]
+            out = group[["date", "asof", "miss"]].copy()
+            out["leg"] = leg
+            for key, cols in {"base": fields, **variants}.items():
+                use = tr.dropna(subset=cols)
+                out[key] = fit(use, cols).predict_proba(group[cols])[:, 1]
+                out[key + "_ok"] = (
+                    (group[cols] >= use[cols].min()) & (group[cols] <= use[cols].max())
+                ).all(axis=1)
+            out["max3"] = out[["base", *variants]].max(axis=1)
+            candidates = [out[k].where(out[k + "_ok"]) for k in variants]
+            out["use_if_valid"] = (
+                pd.concat([out.base, *candidates], axis=1)
+                .max(axis=1)
+                .where(out.base_ok)
+            )
+            folds.append(out)
+    pd.concat(folds).to_csv(P / "miyake_trial.csv", index=False)
+    (P / "ferry_miyake_trial.json").write_text(
+        json.dumps(params, indent=2, allow_nan=False) + "\n"
+    )
+
+
 def export(src, sels):
     obj = {}
     for name in HOURS:
@@ -234,3 +286,5 @@ if __name__ == "__main__":
     df.to_csv(P / "predictions.csv", index=False)
     export(src, sels)
     mikura_trial(src, df)
+    if (P / "miyake_night.csv").is_file():
+        miyake_trial(src)
