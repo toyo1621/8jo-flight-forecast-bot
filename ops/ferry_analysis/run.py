@@ -4,7 +4,7 @@ import argparse
 import csv
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import sleep
 
@@ -17,6 +17,7 @@ from ops.ferry_analysis import records, storage
 
 ROOT = Path(__file__).parent
 CACHE = Path(".cache/ferry_departures.json")
+MIKURA_V3_FIRST_ARRIVAL = date(2026, 12, 25)
 
 
 def backtests():
@@ -74,6 +75,19 @@ def report(client, today, group_by="all"):
     print("EVALUATION groups", len(stats), "matched", sum(r["calls"] for r in stats))
     for r in stats:
         print("METRICS", json.dumps(dict(r.items()), default=str))
+    if group_by == "all":
+        report_mikura_v3(client, today)
+
+
+def report_mikura_v3(client, today):
+    # Keep this prospective comparison separate from the data used to pick the rule.
+    first = max(MIKURA_V3_FIRST_ARRIVAL, today - timedelta(days=365))
+    last = today - timedelta(days=1)
+    sql = (ROOT / "mikura_v3.sql").read_text(encoding="utf-8")
+    stats, _ = storage.query(client, sql, storage.dates(first, last))
+    print("MIKURA_V3", "first_arrival", first.isoformat(), "groups", len(stats))
+    for row in stats:
+        print("MIKURA_V3_METRICS", json.dumps(dict(row.items()), default=str))
 
 
 def verify(client, today):
