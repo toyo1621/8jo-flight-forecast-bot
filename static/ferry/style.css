@@ -30,8 +30,9 @@
 #ferry-app .forecast-tile__models{font-size:.78rem;margin-top:5px}
 #ferry-app .forecast-tile__empty.ferry-cancel{color:#ffd08b}
 #ferry-app .forecast-tile__detail{font-size:.84rem}
-#ferry-app .week-grid{grid-template-columns:minmax(7em,1.15fr) 1.05fr repeat(4,1fr) 4rem}
-#ferry-app .ferry-wave{color:#dbeaf0;font-size:.92rem}
+#ferry-app .week-grid{grid-template-columns:minmax(7rem,1.15fr) 1.15fr repeat(4,1fr) 1.1fr 4rem}
+#ferry-app :is(.ferry-wave,.ferry-pressure){color:#dbeaf0;font-size:.92rem}
+#ferry-app .ferry-pressure{white-space:nowrap;font-weight:600}
 #ferry-app .ferry-wave.peak{color:#aae5df;font-weight:700}
 #ferry-app .week-evidence{padding:17px 20px 21px}
 #ferry-app .ferry-proof{color:#dfeff6;font-size:.9rem;line-height:1.6;font-variant-numeric:tabular-nums}
@@ -70,7 +71,7 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app #sea-section .seg button{padding:6px 10px;border-radius:6px;font-size:.82rem}
 #ferry-app .forecast-index{margin-bottom:22px}
 @media(max-width:890px){
- #ferry-app .week-grid{grid-template-columns:7rem 1.15fr repeat(4,1fr) 3.3rem;padding-inline:8px}
+ #ferry-app .week-grid{grid-template-columns:6rem 1.2fr repeat(4,1fr) 1.1fr 3.3rem;padding-inline:8px}
  #ferry-app .week-columns small{display:block;margin:0}
  #ferry-app .forecast-tile{padding-inline:11px}
  #ferry-app .forecast-tile h4{font-size:.9rem}
@@ -78,9 +79,9 @@ html:has(#ferry-dialog[open]){overflow:hidden}
  #ferry-app .forecast-tile__identity{gap:4px}
 }
 @media(max-width:680px){
- #ferry-app .week-grid{grid-template-columns:5.2rem 1.25fr 1fr 1fr 2.1rem;gap:3px;padding-inline:6px}
+ #ferry-app .week-grid{grid-template-columns:5.2rem 1.35fr 1fr 1.1fr 1.2fr 2rem;gap:3px;padding-inline:6px}
  #ferry-app .week-grid .wide,#ferry-app .week-toggle__word{display:none}
- #ferry-app .week-day summary time,#ferry-app .week-value,#ferry-app .ferry-wave{font-size:.86rem}
+ #ferry-app .week-day summary time,#ferry-app .week-value,#ferry-app :is(.ferry-wave,.ferry-pressure){font-size:.86rem}
  #ferry-app .week-evidence{padding:13px 11px}
  #ferry-app .ferry-decision{display:grid;gap:6px}
  #ferry-app .ferry-parts div,#ferry-app .ferry-conditions div{padding:8px 6px}
@@ -113,13 +114,12 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 }
 @media(max-width:430px){
  #ferry-app .updated span{margin:0;display:block}
- #ferry-app .week-grid{grid-template-columns:4.85rem 1.2fr 1fr 1fr 1.6rem}
+ #ferry-app .week-grid{grid-template-columns:4.85rem 1.35fr 1fr 1.1fr 1.2fr 1.6rem}
  #ferry-app .ferry-proof h5 small{display:block;margin:0}
  #ferry-app .forecast-board__header h2{font-size:.94rem}
  #ferry-app .week-columns{font-size:.7rem}
 }
 @media(max-width:365px){
- #ferry-app .week-grid{grid-template-columns:3.4rem 1.3fr 1fr 1fr 1.6rem}
  #ferry-app .week-day summary time small{display:block}
  #ferry-app .forecast-tile{padding-inline:8px;column-gap:5px}
  #ferry-app .forecast-tile__identity h4{font-size:.84rem}
@@ -172,14 +172,10 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app #sea-section #locations.stack small{font-size:.62rem}
 #ferry-app #sea-section #locations.stack button[aria-pressed=true]{background:#1a4449}
 #ferry-app #sea-section #locations.stack button:nth-child(n+6){background-image:linear-gradient(#45698433,#45698433)}
-@media(min-width:941px){
- #ferry-app .week-grid{grid-template-columns:minmax(7rem,1.18fr) 1.1fr repeat(5,minmax(0,1fr)) 1fr 3.6rem}
-}
 @media(max-width:1100px){
  #ferry-app .week-columns small{display:block;margin:0}
  #ferry-app .week-columns{padding-block:5px}
 }
-@media(max-width:940px){#ferry-app .week-grid .coastal{display:none}}
 @media(max-width:680px){
  #ferry-app .sea-badge{font-size:.68rem;padding:1px 5px}
  #ferry-app .sea-notices,#ferry-app .sea-guide{font-size:.8rem}
@@ -225,7 +221,7 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .sea-case h4 span{display:inline-block}
 #ferry-app .forecast-board__footer p{margin-bottom:8px}
 @media(max-width:380px){
- #ferry-app .week-grid{grid-template-columns:3.3rem 1.4fr 1fr 1.05fr 1.5rem}
+ #ferry-app .week-grid{grid-template-columns:2.9rem 1.45fr 1fr 1.12fr 1.28fr 1.4rem;gap:2px;padding-inline:5px}
  #ferry-app .week-day summary time small{display:block}
  #ferry-app .week-value{font-size:.8rem}
  #ferry-app .forecast-board__header h2{font-size:.85rem}
