@@ -138,7 +138,9 @@
       <h3 id="ferry-week"><span id="ferry-period">{{ ferry.period }}</span>の早見表</h3><span>参考スコア / 100　波高（m）</span>
     </div>
     <div class="week-grid week-columns" aria-hidden="true">
-      <span>八丈島着</span><span>運航目安</span><span class="wide coastal">大島沖<small>3時</small></span><span class="wide coastal">新島沖<small>4時</small></span><span class="wide">三宅島<small>5時</small></span><span class="wide">御蔵島<small>6時</small></span><span>八丈島<small>9時</small></span><span>9地点最大</span><span>根拠</span>
+      <span>八丈島着</span><span>運航目安</span>
+      <span class="wide">三宅島<small>5時</small></span><span class="wide">御蔵島<small>6時</small></span><span>八丈島<small>9時</small></span>
+      <span>9地点最大</span><span title="八丈島沖 9時の海面気圧">海面気圧<small>hPa</small></span><span>根拠</span>
     </div>
     {% for d in ferry.week %}
     <details class="week-day" id="ferry-{{ d.arr }}">
@@ -146,9 +148,10 @@
         <time datetime="{{ d.arr }}">{{ d.day }}<small>（{{ d.weekday }}）</small></time>
         <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{{ review(d) }}{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
         {% if d.route %}
-        {% for v in [d.route[0].ec_hs,d.route[1].ec_hs,d.m5w,d.k6w,d.h9w,d.sea.max] %}
-        <span class="ferry-wave{% if loop.index < 5 %} wide{% endif %}{% if loop.index < 3 %} coastal{% endif %}{% if loop.last %} peak{% endif %}"><span class="visually-hidden">{{ ['大島沖','新島沖','三宅島','御蔵島','八丈島','9地点最大'][loop.index0] }}の波高 </span>{{ "%.2f"|format(v) }}<span class="visually-hidden"> メートル</span></span>
+        {% for label, v in [('三宅島',d.m5w),('御蔵島',d.k6w),('八丈島',d.h9w),('9地点最大',d.sea.max)] %}
+        <span class="ferry-wave{% if loop.index <= 2 %} wide{% endif %}{% if loop.last %} peak{% endif %}"><span class="visually-hidden">{{ label }}の波高 </span>{{ "%.2f"|format(v) }}<span class="visually-hidden"> メートル</span></span>
         {% endfor %}
+        <span class="ferry-pressure"><span class="visually-hidden">八丈島沖9時の海面気圧 </span>{{ "%.1f"|format(d.hachijo_msl_hpa) }}<span class="visually-hidden"> hPa</span></span>
         {% else %}
         <span style="grid-column:3 / -2">—</span>
         {% endif %}

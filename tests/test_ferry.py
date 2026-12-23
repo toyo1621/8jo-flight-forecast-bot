@@ -208,6 +208,28 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
         assert proof.count("<time datetime=") == 10
 
 
+def test_hachijo_week_shows_forecast_pressure_and_keeps_offshore_waves_in_details():
+    now = datetime(2026, 12, 23, 9, tzinfo=JST)
+    rows = weather(now.date())
+    rows[3]["hachijo_msl_hpa"] = 1030.2  # Above the model's 1029.6 hPa cap.
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
+    ):
+        html = render_ferry(now, "/")
+    week = html.split('id="ferry-week"', 1)[1].split('class="forecast-board__footer"', 1)[0]
+    header, *days = week.split('<details class="week-day"')
+    assert header.index("9地点最大") < header.index("海面気圧") < header.index("根拠")
+    assert "hPa" in header
+    assert "大島沖" not in header and "新島沖" not in header
+    for day, row in zip(days, rows[3:], strict=True):
+        summary, evidence = day.split("</summary>", 1)
+        assert summary.index("9地点最大") < summary.index("ferry-pressure") < summary.index("week-toggle")
+        assert f'{row["hachijo_msl_hpa"]:.1f}' in summary
+        for island in ("大島沖", "新島沖"):
+            assert island not in summary and island in evidence
+
+
 def test_suppressed_scores_and_midnight_rollover():
     now = datetime(2026, 12, 20, 14, tzinfo=JST)
     rows = weather(now.date())
