@@ -1,0 +1,27 @@
+name: Compare ferry models with BigQuery
+on:
+  push:
+    branches: [verify/ferry-analysis-20261223]
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  compare:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == 'e5247a2ae64a9aee43f34c48930469b61a8aab2f' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt -c requirements.lock
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Compute matched scores from monthly statistics without a destination table
+        run: python verify_ferry_bq.py
