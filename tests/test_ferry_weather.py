@@ -212,3 +212,22 @@ def test_connection_is_shared_and_closed_after_build(forecasts, monkeypatch):
     assert session.get.call_count == 3
     create.assert_called_once_with()
     context.__exit__.assert_called_once()
+
+
+def test_miyake_shadow_peak_uses_departure_day_22_through_arrival_05(forecasts):
+    waves, _, _ = forecasts
+    heights = waves[1]["hourly"]["wave_height"]
+    heights[21], heights[22], heights[29], heights[30] = 6, 3.4, 3.1, 7
+    client = _session(*forecasts)
+    trips = fetch_ferry_weather(TODAY, session=client)
+    assert client.get.call_count == 3
+    assert trips[0]["miyake_night_peak"] == 3.4
+    assert trips[0]["allmax"] == 3.1
+    assert all("miyake_night_peak" not in t for t in trips[1:])
+    heights[22] = 2
+    assert fetch_ferry_weather(TODAY, session=_session(*forecasts))[0][
+        "miyake_night_peak"
+    ] == 3.1
+    heights[26] = None
+    again = fetch_ferry_weather(TODAY, session=_session(*forecasts))[0]
+    assert again == {**trips[0], "miyake_night_peak": None}
