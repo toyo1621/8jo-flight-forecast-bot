@@ -137,6 +137,22 @@ def _trip(today, lead, wam, air, extras):
             for index in range(start - 2, start + 6)
         ]
         trip["miyake_night_peak"] = max(night) if None not in night else None
+        # Reuse the hourly response for next morning's Mikura trial and tomorrow's
+        # forecast revision. Neither field is included in the site's public payload.
+        trip["mikura_window"] = [
+            {
+                "hr": hour,
+                **{
+                    "ec_" + key: _value(wam[2], start + hour, name, unit)
+                    for key, (name, unit) in WAVES.items()
+                },
+            }
+            for hour in range(3, 10)
+        ]
+        trip["mikura_lead2"] = {
+            "arr": (arrival + timedelta(days=1)).isoformat(),
+            "height": _value(wam[2], start + 24 + 6, "wave_height", "m"),
+        }
     outbound = {}
     for hour, site in PASSAGES:
         index = start + hour

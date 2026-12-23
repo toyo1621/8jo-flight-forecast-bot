@@ -184,6 +184,63 @@ def mikura_trial(src, predictions):
     )
 
 
+def mikura_v2(src):
+    """Train the four optional components from pre-departure forecasts only."""
+    hourly = pd.read_csv(P / "mikura_morning.csv", parse_dates=["date"])
+    hours = range(3, 10)
+    keys = ["date", "source", "w6", "t6", "d6"]
+    fields = [f"{p}{h}" for h in hours for p in "wtd"]
+    # Require a single run and an exact match with the route's 06:00 sample.
+    data = src.loc[
+        src.lead == 1, [*keys, "w13", "t13", "d13", "mikura_am", "mikura_pm"]
+    ].merge(
+        hourly[["date", "source", *fields]],
+        on=keys,
+        how="left",
+        validate="one_to_one",
+    )
+    for h in hours:
+        if not (
+            data[f"w{h}"].between(0, 40)
+            & data[f"t{h}"].between(0, 60, inclusive="right")
+            & data[f"d{h}"].between(0, 360)
+        ).all():
+            raise ValueError("Missing or inconsistent 03:00–09:00 forecast")
+    am = prepare(data, "mikura_am")
+    pm = prepare(data, "mikura_pm")
+    angle = FEATURES["angle"]
+    window = am.copy()
+    window["height"] = am[[f"w{h}" for h in hours]].mean(axis=1)
+    window["period"] = am[[f"t{h}" for h in hours]].mean(axis=1)
+    for k, func in (("east", np.sin), ("north", np.cos)):
+        window[k] = sum(am[f"w{h}"] * func(np.deg2rad(am[f"d{h}"])) for h in hours) / 7
+
+    earlier = src[src.lead == 2].set_index("date").w6
+    am["decrease"] = (am.date.map(earlier) - am.w6).clip(lower=0)
+    if am.decrease.count() < 70:
+        raise ValueError("Insufficient paired Mikura morning forecasts")
+    pm["turn"] = np.hypot(
+        pm.east - pm.w6 * np.sin(np.deg2rad(pm.d6)),
+        pm.north - pm.w6 * np.cos(np.deg2rad(pm.d6)),
+    )
+    joint = pd.concat(
+        [am.assign(pm=0, direction=am.d6), pm.assign(pm=1, direction=pm.d13)]
+    )
+    joint["sin2"] = joint.height * np.sin(2 * np.deg2rad(joint.direction))
+    joint["cos2"] = joint.height * np.cos(2 * np.deg2rad(joint.direction))
+    models = {
+        "window": coefficients(window, angle),
+        "revision": coefficients(am, angle + ["decrease"]),
+        "change": coefficients(pm, angle + ["turn"]),
+        "joint": coefficients(joint, angle + ["pm", "sin2", "cos2"]),
+    }
+    for k in ("sin2", "cos2"):
+        del models["joint"]["bounds"][k]
+    (P / "ferry_mikura_v2.json").write_text(
+        json.dumps(models, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+
+
 def miyake_trial(src):
     """Reproduce the next-day comparison with the same archived hourly wave run."""
     hours = ["w22", "w23", "w0", "w1", "w2", "w3", "w4", "w5"]
@@ -288,3 +345,5 @@ if __name__ == "__main__":
     mikura_trial(src, df)
     if (P / "miyake_night.csv").is_file():
         miyake_trial(src)
+    if (P / "mikura_morning.csv").is_file():
+        mikura_v2(src)

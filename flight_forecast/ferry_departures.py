@@ -1,4 +1,4 @@
-"""Keep one pre-departure forecast for today's and tomorrow's Hachijo arrivals."""
+"""Keep one pre-departure forecast for today's and tomorrow's island calls."""
 
 import json
 import logging
@@ -7,7 +7,12 @@ from math import isfinite
 from pathlib import Path
 
 from flight_forecast.app_config import JST
-from flight_forecast.ferry_trial import MIYAKE_KEY, TRIAL_KEY, trial_history
+from flight_forecast.ferry_trial import (
+    MIKURA_V2_KEY,
+    MIYAKE_KEY,
+    TRIAL_KEY,
+    trial_history,
+)
 
 CACHE = Path(__file__).resolve().parents[1] / ".cache" / "ferry_departures.json"
 DEPARTURE = time(22, 30)
@@ -72,11 +77,17 @@ def save_departure(now, records, trip, path):
         return
     payload = {key.isoformat(): value for key, value in records.items()}
     payload[arrival.isoformat()] = new
-    for key in (MIYAKE_KEY, TRIAL_KEY):
+    previous = records.get(now.date())
+    earlier = None
+    if previous and _valid(previous, now.date(), now):
+        earlier = previous["trip"].get("mikura_lead2")
+    for key in (MIYAKE_KEY, TRIAL_KEY, MIKURA_V2_KEY):
         try:
-            payload[key] = trial_history(path, now, trip, key)
+            payload[key] = trial_history(path, now, trip, key, earlier=earlier)
         except Exception:
-            logging.getLogger(__name__).exception("%s の並行試算をスキップします。", key)
+            logging.getLogger(__name__).exception(
+                "%s の並行試算をスキップします。", key
+            )
     try:
         path.parent.mkdir(exist_ok=True, parents=True)
         temporary = path.with_suffix(".tmp")
