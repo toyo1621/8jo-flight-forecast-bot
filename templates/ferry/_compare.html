@@ -1,0 +1,8 @@
+{% macro pair(values) -%}
+  <span class="sea-models">
+  {%- for name,flag in [("GFS","us"),("ECMWF","eu")] %}
+    {% set value = values.get(name) if values else none %}
+    <span title="{{ name }}の参考スコア"><img src="../static/flags/{{ flag }}.svg" width="14" height="10" alt=""><span class="sea-source">{{ name }}</span> <b>{{ "%.1f"|format(value) if value is not none else "—" }}</b></span>
+  {%- endfor %}
+  </span>
+{%- endmacro %}

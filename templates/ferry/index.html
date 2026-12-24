@@ -9,7 +9,7 @@
 {% if breadcrumbs %}<script type="application/ld+json">{{ breadcrumbs|tojson }}</script>{% endif %}
 
 <link rel="stylesheet" href="../static/styles.css?v=20261217-week-confidence">
-<link rel="stylesheet" href="../static/ferry/style.css?v=11">
+<link rel="stylesheet" href="../static/ferry/style.css?v=12">
 <noscript><style>.ferry-board .flights{display:block}.ferry-board .forecast-tile{display:block;margin-bottom:1rem}#ferry-app .ferry-board :is(.forecast-tile__detail,.ferry-graph-button){display:none}</style></noscript></head>
 <body class="home-view">
 <main class="container container--home" id="ferry-app">
@@ -61,6 +61,7 @@
     <p>当日分は前夜の出港前に保存した予報を当日中掲載します。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
     </div>
     <p><strong>三宅島・御蔵島の運航情報</strong>　東海汽船の発表を島・寄港日・朝昼別に照合し、欠航時は点数を非表示にします。天候調査中は点数を併記します。表示がなくても運航確定ではありません。</p>
+    <p><strong>GFS・ECMWFの参考点</strong>　それぞれの波・気圧・突風の予報を同じ計算式に入れた比較用の値です。主スコアはECMWFの波と突風、気象庁の気圧（欠測時などはECMWF）を使います。比較値は主スコアに加算しません。欠測や判定保留は「—」です。</p>
     <p><strong>突風補正</strong>　各島の寄港時間帯の最大瞬間風速予報（ECMWF、海上10 m）で補正します。18 m/s以上21 m/s未満は小（×0.98）、21 m/s以上は中（×0.95）。欠測時は補正しません。荷役の可否を示す基準ではありません。</p>
     <p><strong>表示上限</strong>　寄港予定日の当日・前日は{{ score_caps[0] }}点、2日前は{{ score_caps[1] }}点、3日前は{{ score_caps[2] }}点、4日前は{{ score_caps[3] }}点、5〜6日前は{{ score_caps[4] }}点、7〜11日前は{{ score_caps[5] }}点です。</p>
     <p><strong>表示下限</strong>　寄港予定日の当日〜3日前は{{ score_floors[0] }}点、4〜6日前は{{ score_floors[1] }}点、7〜11日前は{{ score_floors[2] }}点です。先の予報ほど不確かさが大きいため、低い点数はこの下限にまとめています。点数は実際の運航確率を示すものではありません。</p>
@@ -125,7 +126,7 @@
   <p>三御八航路の運航情報・時刻表　<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船</a>（<a href="https://www.odpt.org/" rel="noreferrer">公共交通オープンデータセンター</a>提供、当サイトで加工）{% if odpt_checked %}　時刻表取得 {{ odpt_timetable_at or updated_at }}（日本時間）{% endif %}</p>
   <p>公共交通データの正確性・完全性は保証されていません。表示については<a href="https://forms.gle/7m2JsHjdi2dNe4Rk6" rel="noreferrer">サイト運営者にお問い合わせください</a>。交通事業者への直接のお問い合わせはお控えください。</p>
   <p>運航実績の集計に「東京諸島の運航記録」を利用しています。</p>
-  <p>予報　気象庁・ECMWF・Météo-France・Copernicus Marine（<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>、加工）</p>
+  <p>予報　気象庁・NOAA GFS・ECMWF・Météo-France・Copernicus Marine（<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>、加工）</p>
 </footer>
 </main>
 {% if ferry %}

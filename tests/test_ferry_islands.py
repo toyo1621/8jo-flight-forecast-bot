@@ -169,7 +169,8 @@ def test_overview_shows_all_five_scores_through_day_eleven():
 )
 def test_same_display_limits_as_hachijo_and_no_floor_on_missing_data(risk, expected):
     rows = weather(NOW.date())
-    with patch("flight_forecast.ferry_islands.predict", return_value=risk):
+    with (patch("flight_forecast.ferry_islands.predict", return_value=risk),
+          patch("flight_forecast.ferry_trial.predict", return_value=risk)):
         for board in island_boards(rows):
             for call in (0, 1):
                 assert [d["calls"][call]["score"] for d in board["days"]] == expected
@@ -216,7 +217,8 @@ def test_gust_applies_once_before_bounds_to_all_calls(gust, factor):
     for trip in trips:
         for point in trip["route"]:
             point["gust"] = gust
-    with patch("flight_forecast.ferry_islands.predict", return_value=.2):
+    with (patch("flight_forecast.ferry_islands.predict", return_value=.2),
+          patch("flight_forecast.ferry_trial.predict", return_value=.2)):
         for board in island_boards(trips):
             for day in board["days"]:
                 for call in day["calls"]:

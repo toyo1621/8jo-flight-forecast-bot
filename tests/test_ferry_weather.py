@@ -71,7 +71,7 @@ def _session(*payloads):
         payload
         if isinstance(payload, Exception)
         else Mock(json=Mock(return_value=payload))
-        for payload in (*payloads, [])
+        for payload in (*payloads, [], [], [])
     ]
     return client
 
@@ -186,7 +186,7 @@ def test_temporary_handshake_timeout_recovers_without_restarting_other_feeds(
     assert len(trips) == 11 and all(t["route"] for t in trips)
     assert trips[0]["points"][0]["u"] == 0.75
     calls = client.get.call_args_list
-    assert len(calls) == 5 and calls[where] == calls[where + 1]
+    assert len(calls) == 6 and calls[where] == calls[where + 1]
     assert calls[where].kwargs["timeout"] == (8, 10)
 
 
@@ -209,7 +209,7 @@ def test_connection_is_shared_and_closed_after_build(forecasts, monkeypatch):
     monkeypatch.setattr(requests, "Session", create)
     trips = fetch_ferry_weather(TODAY)
     assert trips[0]["points"][0]["u"] == 0.75
-    assert session.get.call_count == 4
+    assert session.get.call_count == 5
     create.assert_called_once_with()
     context.__exit__.assert_called_once()
 
@@ -220,7 +220,7 @@ def test_miyake_shadow_peak_uses_departure_day_22_through_arrival_05(forecasts):
     heights[21], heights[22], heights[29], heights[30] = 6, 3.4, 3.1, 7
     client = _session(*forecasts)
     trips = fetch_ferry_weather(TODAY, session=client)
-    assert client.get.call_count == 4
+    assert client.get.call_count == 5
     assert trips[0]["miyake_night_peak"] == 3.4
     assert trips[0]["allmax"] == 3.1
     assert all("miyake_night_peak" not in t for t in trips[1:])
@@ -240,7 +240,7 @@ def test_mikura_optional_inputs_use_the_same_run_and_two_distinct_dates(forecast
     waves[2]["hourly"]["wave_height"][54] = 2.58
     client = _session(*forecasts)
     first, *later = fetch_ferry_weather(TODAY, session=client)
-    assert client.get.call_count == 4
+    assert client.get.call_count == 5
     window = first["mikura_window"]
     assert [p["hr"] for p in window] == list(range(3, 10))
     assert [p["ec_hs"] for p in window] == [1, 2, 3, 4, 3, 2, 1]
@@ -259,7 +259,32 @@ def test_gust_by_island_and_hour_in_ms(forecasts):
     trips = fetch_ferry_weather(TODAY, session=client)
     assert [p["gust"] for p in trips[0]["route"][2:7]] == [21, 17.9, 18, None, 20.9]
     assert trips[-1]["points"][4]["gust"] == 21
-    assert client.get.call_args.kwargs["params"]["wind_speed_unit"] == "ms"
+    assert client.get.call_args_list[3].kwargs["params"]["wind_speed_unit"] == "ms"
     winds[1]["hourly_units"]["wind_gusts_10m"] = "km/h"
     trip = fetch_ferry_weather(TODAY, session=_session(*forecasts, winds))[0]
     assert trip["points"][0]["gust"] is None
+
+
+def test_gfs_weather_keeps_wave_pressure_and_gust_separate(forecasts):
+    from copy import deepcopy
+
+    from flight_forecast.ferry_weather import HACHIJO, OFFSHORE
+
+    gfs = deepcopy(forecasts[0])
+    gfs[3]["latitude"] = 34.833336
+    gfs[1]["hourly"]["wave_height"][29] = 2.8
+    gfs[2]["hourly"]["wave_height"][24*2+6] = None
+    sky = [_site(*xy, wind_gusts_10m=("m/s", 22), pressure_msl=("hPa", 1017+i))
+           for i,xy in enumerate((*OFFSHORE[:3],HACHIJO))]
+    client = _session(*forecasts, [], gfs, sky)
+    trips = fetch_ferry_weather(TODAY, session=client)
+    assert [c.kwargs["params"]["models"] for c in client.get.call_args_list[-2:]] == [
+        "ncep_gfswave016", "gfs_global"
+    ]
+    day = trips[0]
+    assert day["m5w"] == 2 and day["_gfs"]["m5w"] == 2.8
+    assert day["_gfs"]["hachijo_msl_hpa"] == 1020
+    assert day["_ec_pressure"] == 1003 and day["hachijo_msl_hpa"] == 1001
+    assert day["_gfs"]["points"][0]["gust"] == 22 and day["points"][0]["gust"] is None
+    assert "_gfs" not in trips[1] and trips[1]["route"]
+    assert "_gfs" in trips[-1]

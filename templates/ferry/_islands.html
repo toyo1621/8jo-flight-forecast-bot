@@ -1,3 +1,4 @@
+{% from "ferry/_compare.html" import pair %}
 {% macro n(value, unit, digits=2) -%}
   {{ ("%." ~ digits ~ "f")|format(value) ~ unit if value is not none else "—" }}
 {%- endmacro %}
@@ -16,7 +17,7 @@
   {% set units = {"w5": " m", "peak": " m", "pressure": " hPa", "height": " m", "period": " 秒", "direction": "°"} %}
   <details>
     <summary>{{ leg }}　条件が近い{{ h.examples|length }}便 <span>運航 {{ h.examples|rejectattr("cancelled")|list|length }}　欠航 {{ h.examples|selectattr("cancelled")|list|length }}</span></summary>
-    <p class="ferry-caption">突風補正前のモデルで使う予報条件が近い順です。予報値と実際の運航結果を表示します。</p>
+    <p class="ferry-caption">基本モデルで使う予報条件が近い順です。予報値と実際の運航結果を表示します。</p>
     <div class="ferry-table-scroll">
       <table class="ferry-sea-table">
         <caption class="visually-hidden">{{ leg }}の条件が近い過去便</caption>
@@ -43,6 +44,9 @@
       <thead><tr><th>予報時刻</th><th>朝・{{ d.calls[0].hour }}時</th><th>昼・{{ d.calls[1].hour }}時</th></tr></thead>
       <tbody>
       <tr><th>寄港の目安</th>{% for c in d.calls %}<td>{{ score(c) }}</td>{% endfor %}</tr>
+      {% for model in ("GFS","ECMWF") %}
+      <tr><th>{{ model }} 参考点</th>{% for c in d.calls %}<td>{{ n(c.comparison.get(model),"",1) if c.comparison and not c.cancelled and c.score is not none else "—" }}</td>{% endfor %}</tr>
+      {% endfor %}
       <tr><th>波高</th>{% for c in d.calls %}<td>{{ n(c.wave," m") }}</td>{% endfor %}</tr>
       <tr><th>波周期</th>{% for c in d.calls %}<td>{{ n(c.period," 秒") }}</td>{% endfor %}</tr>
       <tr><th>最大瞬間風速</th>{% for c in d.calls %}<td>{{ n(c.gust," m/s",1) }}</td>{% endfor %}</tr>
@@ -59,8 +63,14 @@
     <h5>スコアの根拠</h5>
     {% if island.slug == "miyake" %}
       <p>朝・昼ともに三宅島沖5時の波高、往復5地点の最大波高 {{ n(d.peak," m") }}、八丈島沖9時の海面気圧 {{ n(d.pressure," hPa",1) }} を使います。14時の波高は最大波高に含まれます。</p>
+      {% if d.lead == 0 and (d.calls[0].method or d.calls[1].method) %}
+      <p>基本モデルに加え、夜間の最大波高（22〜翌5時、{{ n(d.night_peak," m") }}）から朝までの変化、朝から昼の変化をそれぞれ使う計3モデルを比較します。計算できた中で欠航リスクが最も高いものを採用します。</p>
+      <p class="ferry-caption">採用モデル　朝 {{ d.calls[0].method or "保留" }} ／ 昼 {{ d.calls[1].method or "保留" }}</p>
+      {% endif %}
     {% elif d.lead == 0 %}
       <p>朝は6時、昼は13時の波高・波周期・波の来る方位から、それぞれの寄港の目安を計算します。</p>
+      {% if d.calls[1].method %}<p>昼は朝からの波の変化も考慮します。昼の波高が2 m未満で朝より低く、波向の差が15°以内なら、基本モデルと波の変化を考慮したモデルの欠航推定値を平均します。</p>
+      <p class="ferry-caption">昼の判定　{{ d.calls[1].method }}</p>{% endif %}
     {% else %}
       <p>寄港日の2〜{{ island.score_days }}日前は、朝と昼それぞれの波高を基に突風補正を行います。</p>
     {% endif %}
@@ -112,6 +122,7 @@
             <div>
               <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}</p>
               {{ score(c) }}
+              {% if not c.cancelled and c.score is not none %}{{ pair(c.comparison) }}{% endif %}
               <p class="stop-wave">{{ c.hour }}時の波高 <b>{{ n(c.wave, " m") }}</b></p>
             </div>
           {% endfor %}
@@ -157,7 +168,7 @@
     <summary>試算の仕組みと過去の精度</summary>
     <div>
     <p>大型客船の「{{ island.name }}行き」と「{{ island.name }}発」の記録を朝・昼の目安として別々に学習しました。複数便のある日は最初の便が対象です。寄港した港や実際の接岸時刻は予測していません。</p>
-    <p>2026年9月2日〜12月20日寄港分で、東京出港前の予報を使って検証しました。ブライアスコアは小さいほど誤差が小さい指標です。翌日分の試算を、表示の上下限と学習範囲外の判定保留を適用する前に評価しています。</p>
+    <p>2026年9月2日〜12月20日寄港分で、東京出港前の予報を使って検証しました。ブライアスコアは小さいほど誤差が小さい指標です。モデル切り替え前の翌日分の試算を、表示の上下限と学習範囲外の判定保留を適用する前に評価しています。</p>
     {% if island.slug == "miyake" %}
     <p>朝は110件で0.0477、昼は108件で0.0577。過去の欠航率だけを使った場合は朝0.1264、昼0.1357でした。三宅島は朝・昼ともに検証結果を見て計算方法を調整したため、今後の確認が必要です。</p>
     {% else %}

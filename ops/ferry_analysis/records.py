@@ -218,6 +218,10 @@ def forecast(trip, captured, now, cache, source, revision):
                 if risk is None
                 else ferry_score(risk, lead, points[hour].get("gust"))
             )
+            if lead == 1 and island != "hachijo":
+                score = trip.get("port_scores", {}).get(str(hour), score)
+                if score is not None and (type(score) not in (int, float) or not 0 <= score <= 100):
+                    raise ValueError("Invalid published call score")
             calls.append(
                 dict(
                     **common,

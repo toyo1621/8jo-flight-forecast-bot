@@ -424,3 +424,12 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .port-cancel {color:#ffafa0}
 #ferry-app .overview-table .port-notice {font-size:.7rem;text-wrap:balance}
 #ferry-app .port-notice[hidden] {display:none}
+
+#ferry-app .sea-models {display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px;margin:4px 0;font-size:.76rem;line-height:1.35;font-variant-numeric:tabular-nums;color:#b5cfdc}
+#ferry-app .sea-models>span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#ferry-app .sea-models b {color:#e2f1f6}
+#ferry-app .stop-grid .sea-models {display:grid;justify-content:center;text-align:left;font-size:.72rem}
+#ferry-app .stop-grid .sea-models b {margin-left:auto}
+@media(max-width:720px){
+ #ferry-app .forecast-tile__result .sea-models {justify-content:flex-end;gap:3px 7px;font-size:.7rem}
+}
