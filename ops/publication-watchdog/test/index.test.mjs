@@ -138,3 +138,21 @@ test("reports token/rate errors and supports dispatch responses with an ID", asy
   const result = await checkPublication(env, { now, ...fake({ dispatchStatus: 200 }) });
   assert.equal(result.dispatchedRunId, 987);
 });
+
+test("migration checks the paired ferry publication without GitHub credentials", async () => {
+  for (const phase of ["ferry", "both"]) {
+    for (const id of ["same", "old"]) {
+      const hosts = [];
+      const get = async (url, options) => {
+        hosts.push(new URL(url).hostname);
+        assert.equal(options.headers.Authorization, undefined);
+        return Response.json(hosts.length === 1
+          ? { ...feed(now), artifact_id: "same" } : { artifact_id: id });
+      };
+      assert.equal((await publicationDue(now, get, phase)).due, id !== "same");
+      assert.deepEqual(hosts, [
+        phase === "both" ? "flightscore.8jo.app" : "toyo1621.github.io", "38score.8jo.app",
+      ]);
+    }
+  }
+});

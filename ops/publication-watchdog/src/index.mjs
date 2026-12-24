@@ -26,10 +26,12 @@ function timestamp(value) {
 
 // Shared with GitHub Pages. A successful rebuild using
 // cached forecasts cannot satisfy a new publication window.
-export async function publicationDue(now = new Date(), fetcher = fetch) {
+export async function publicationDue(now = new Date(), fetcher = fetch, phase = "") {
   const slot = publicationSlot(now);
   try {
-    const feed = await getJson(fetcher, FEED_URL + "?check=" + Math.floor(now / (5 * MINUTE)));
+    const base = phase === "both" ? "https://flightscore.8jo.app/api/v1/forecast.json" : FEED_URL;
+    const query = "?check=" + Math.floor(now / (5 * MINUTE));
+    const feed = await getJson(fetcher, base + query);
     const updated = timestamp(feed?.updated_at);
     const generated = timestamp(feed?.generated_at);
     if (feed?.version !== 1 || feed.route !== "HND-HAC" ||
@@ -37,6 +39,12 @@ export async function publicationDue(now = new Date(), fetcher = fetch) {
       throw new Error("Invalid public forecast timestamps or route");
     }
     const fresh = updated >= slot.start && timestamp(feed.expires_at) > now;
+    if (fresh && (phase === "both" || phase === "ferry")) {
+      const ship = await getJson(fetcher, "https://38score.8jo.app/build-manifest.json" + query);
+      if (!feed.artifact_id || ship.artifact_id !== feed.artifact_id) {
+        return { ...slot, due: true, feedError: "Ferry publication differs from flight" };
+      }
+    }
     return { ...slot, due: !fresh, updatedAt: feed.updated_at };
   } catch (error) {
     // A down or malformed feed must not disable recovery. The dispatch
@@ -46,7 +54,7 @@ export async function publicationDue(now = new Date(), fetcher = fetch) {
 }
 
 export async function checkPublication(env, { now = new Date(), fetcher = fetch } = {}) {
-  const check = await publicationDue(now, fetcher);
+  const check = await publicationDue(now, fetcher, env.SCORE_DOMAINS);
   if (!check.due) return { ...check, status: "fresh" };
   if (!env.GITHUB_ACTIONS_TOKEN) throw new Error("GITHUB_ACTIONS_TOKEN is not configured");
 
