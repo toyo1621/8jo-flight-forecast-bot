@@ -1,7 +1,7 @@
 {# All dates share the same validated trip order as the three island boards. #}
 {% from "ferry/_islands.html" import score %}
 {% macro value(c) -%}
-  {% if c.score is none %}<span class="overview-hold">保留</span>
+  {% if c.score is none and not c.notice %}<span class="overview-hold">保留</span>
   {% else %}{{ score(c) }}{% endif %}
 {%- endmacro %}
 {% macro arrival(d) -%}
@@ -62,6 +62,6 @@
   {{ table(days[5:],later=true) }}
   <div class="forecast-board__footer">
     <p class="far-note"><b>長期予報について</b>　三宅島・御蔵島は6日先以降、八丈島は7日先以降の予測精度が下がります。出発が近づいたら改めてご確認ください。</p>
-    <p>三宅島・御蔵島は試算で、公式の運航情報は未反映です。参考スコアは公式の欠航発表ではありません。最新の運航状況は<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。</p>
+    <p>朝と昼の運航情報は別々に照合しています。参考スコアは公式の欠航発表ではありません。最新の運航状況は<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船公式</a>でご確認ください。</p>
   </div>
 </section>

@@ -419,3 +419,8 @@ html:has(#ferry-dialog[open]){overflow:hidden}
   .overview-table time {font-size:.73rem}
   .overview-caption span {font-size:.65rem}
 }
+
+#ferry-app .port-notice {display:block;white-space:normal;overflow-wrap:anywhere;font-size:.8rem;line-height:1.35;color:#ffd18a;font-weight:700}
+#ferry-app .port-cancel {color:#ffafa0}
+#ferry-app .overview-table .port-notice {font-size:.7rem;text-wrap:balance}
+#ferry-app .port-notice[hidden] {display:none}

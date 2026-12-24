@@ -28,7 +28,7 @@ def timetable(*, exceptions="", arrival="32:55:00", duplicate=False):
         "stop_times": (
             "trip_id,stop_id,stop_sequence,departure_time,arrival_time\n"
             "out,T,1,22:30:00,\nout,M,2,29:05:00,29:00:00\nout,K,3,30:05:00,30:00:00\n"
-            f"out,H,4,,{arrival}\nback,H,1,09:40:00,\nback,T,2,,19:00:00\n"
+            f"out,H,4,,{arrival}\nback,H,1,09:40:00,\nback,K,2,12:40:00,12:35:00\nback,M,3,13:45:00,13:40:00\nback,T,4,,19:00:00\n"
         ),
         "calendar": (
             "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
@@ -297,3 +297,88 @@ def test_odpt_failure_continues_forecasts_and_preserves_manual_priority(caplog):
     row = make_board(weather(now.date()), now, notices=conflicting)[0]["near"][0]
     assert row["state"] == "欠航発表済み" and not row.get("review")
     assert "odpt_until" not in row
+
+
+@pytest.mark.parametrize("stop,island", [("M", "miyake"), ("K", "mikura")])
+@pytest.mark.parametrize(
+    "trip,day,leg", [("out", "20261222", "am"), ("back", "20261223", "pm")]
+)
+def test_port_scope_and_lifetime(stop, island, trip, day, leg):
+    target = ("2026-12-23", island, leg)
+    cancel = alert(day, trip=trip, stop=stop)
+    cancel.active_period.add(start=EPOCH, end=EPOCH + 180)
+    data = report(cancel)
+    assert not data.notices
+    assert data.calls == {target: odpt.Notice(odpt.CANCELLED, ISSUE, EPOCH + 180)}
+    survey = alert(
+        day, trip=trip, stop=stop, effect=gt.Alert.UNKNOWN_EFFECT, text="天候調査中"
+    )
+    assert report(survey).calls[target].status == odpt.REVIEW
+    assert not report(survey, cancel).calls
+    survey.informed_entity[0].trip.start_time = "23:00:00"
+    assert not report(survey).calls
+    cancel.active_period[0].end = EPOCH + 59
+    assert not report(cancel).calls
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        alert(),
+        alert(stop="M", text="御蔵島は欠航"),
+        alert(stop="K", text="条件付き出航"),
+        alert(stop="M", text="欠航の可能性"),
+        alert(stop="K", text="欠航解除"),
+        alert(stop="K", text="天候調査終了"),
+        alert(day="", stop="K"),
+        alert(day="20261222", trip="back", stop="M"),
+        review(text="三宅島・御蔵島方面 天候調査中"),
+    ],
+)
+def test_ambiguous_port_notices_are_withheld(item):
+    assert not report(item).calls
+
+
+def test_single_named_island_and_all_sections():
+    assert set(report(review(text="御蔵島は天候調査中")).calls) == {
+        ("2026-12-24", "mikura", "am")
+    }
+    assert len(report(alert(text="全区間欠航")).calls) == 2
+
+
+def test_port_display_and_fallback(tmp_path):
+    cache = tmp_path / "cache.json"
+    previous = NOW - timedelta(days=1)
+    save_departure(previous, {}, weather(previous.date())[0], cache)
+    notices = report(
+        alert(day="20261222", stop="K"),
+        alert(stop="M", trip="back", effect=gt.Alert.UNKNOWN_EFFECT, text="天候調査中"),
+        alert(stop="M"),
+        alert(day="20261224", trip="back", stop="K"),
+    )
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.load_report", return_value=notices),
+        patch(
+            "flight_forecast.ferry.fetch_ferry_weather",
+            return_value=weather(NOW.date()),
+        ) as fetch,
+    ):
+        page = render_ferry(NOW, "/", cache=cache)
+        without_cache = render_ferry(NOW, "/")
+        fetch.side_effect = TimeoutError()
+        outage = render_ferry(NOW, "/")
+    for html in [without_cache, outage]:
+        assert "12/23 御蔵島 朝　欠航発表済み" in html
+        assert "12/23 三宅島 昼　天候調査中" in html
+    today = page.split('data-overview-today="2026-12-23"')[1].split("</tr>")[0]
+    assert today.count("欠航発表済み") == today.count("天候調査中") == 1
+    assert today.count('class="call-score') == 4
+    tomorrow = page.split('data-overview-date="2026-12-24"')[1].split("</tr>")[0]
+    assert tomorrow.count("欠航発表済み") == 2
+    assert tomorrow.count('class="call-score') == 3
+    for island, leg in [("miyake", "朝"), ("mikura", "昼")]:
+        proof = page.split(f'id="proof-{island}-0"')[1].split("</template>")[0]
+        assert leg + "　欠航発表済み" in proof
+        assert proof.count('class="call-score') == 1
+        assert f'data-odpt-until="{EPOCH + odpt.DISPLAY_LIMIT}"' in proof

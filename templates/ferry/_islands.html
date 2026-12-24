@@ -2,11 +2,14 @@
   {{ ("%." ~ digits ~ "f")|format(value) ~ unit if value is not none else "—" }}
 {%- endmacro %}
 {% macro score(c) -%}
-  {% if c.score is none %}<span class="call-hold">判定保留</span>
+  {% if c.cancelled %}
+  <strong class="port-notice port-cancel" data-odpt-until="{{ c.notice.until }}">{{ c.notice.status }}</strong>
+  {% elif c.score is none %}<span class="call-hold">判定保留</span>
   {% else %}
   {% set v = c.score %}
   <strong class="call-score{% if v < 60 %} caution{% endif %}"><span class="week-symbol">{{ "◎" if v >= 95 else "〇" if v >= 75 else "△" if v >= 35 else "×" }}</span>{{ "%.1f"|format(v) }}</strong>
   {% endif %}
+  {% if c.notice and not c.cancelled %}<span class="port-notice ferry-review" data-odpt-until="{{ c.notice.until }}">{{ c.notice.status }}</span>{% endif %}
 {%- endmacro %}
 {% macro similar_history(h, leg) %}
   {% set labels = {"w5": "5時の波高", "peak": "5地点最大波高", "pressure": "八丈島の海面気圧", "height": "波高", "period": "波周期", "direction": "波の来る方位"} %}
@@ -50,6 +53,9 @@
     {% if d.lead >= 5 %}
     <p class="ferry-caption">長期予報のため精度が下がります。この日の表示下限は{{ score_floors[2 if d.lead >= 6 else 1] }}点です。</p>
     {% endif %}
+    {% for c in d.calls if c.notice %}
+    <p class="ferry-caption ferry-review" data-odpt-until="{{ c.notice.until }}">{{ "朝" if c.hour < 12 else "昼" }}　{{ c.notice.status }}（東海汽船・{{ c.notice.issued.strftime("%m/%d %H:%M") }} 配信）</p>
+    {% endfor %}
     <h5>スコアの根拠</h5>
     {% if island.slug == "miyake" %}
       <p>朝・昼ともに三宅島沖5時の波高、往復5地点の最大波高 {{ n(d.peak," m") }}、八丈島沖9時の海面気圧 {{ n(d.pressure," hPa",1) }} を使います。14時の波高は最大波高に含まれます。</p>
@@ -91,7 +97,7 @@
       </div>
       {% endif %}
       <div class="day-heading">
-        <div class="day-title"><h3>大型客船<span class="ferry-ship">試算・公式情報は未反映</span></h3></div>
+        <div class="day-title"><h3>大型客船<span class="ferry-ship">寄港予測</span></h3></div>
         <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
       </div>
       <div class="flights">

@@ -1,4 +1,4 @@
-"""Resolve Tokai Kisen service alerts against the dated Tokyo → Hachijo trip."""
+"""Resolve Tokai Kisen alerts by service date, direction and port."""
 
 import csv
 import io
@@ -38,6 +38,7 @@ class Report:
     notices: dict[str, Notice] = field(default_factory=dict)
     issued: datetime | None = None
     partial: bool = False
+    calls: dict[tuple[str, str, str], Notice] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Sailing:
     destination: str
     route: dict
     direction: str
+    start: str = "22:30:00"
 
     def matches(self, selector):
         # A selector's fields are conjunctive. Never take the date from one
@@ -62,7 +64,7 @@ class Sailing:
             (selector, "stop_id", self.destination),
             (selector, "agency_id", self.route.get("agency_id")),
             (selector, "route_type", self.route["route_type"]),
-            (trip, "start_time", "22:30:00"),
+            (trip, "start_time", self.start),
         )
         for obj, key, value in checks:
             if obj.HasField(key) and str(getattr(obj, key)) != value:
@@ -93,6 +95,58 @@ def _services(day, calendar, exceptions):
         else:
             raise ValueError("Invalid service exception")
     return active
+
+
+PORTS = {
+    "miyake": r"三宅|三池|錆[ヶケが]?浜|伊[ヶケが]?谷|阿古",
+    "mikura": r"御蔵|御藏",
+    "hachijo": r"八丈|底土|八重根",
+    "tokyo": r"東京|竹芝",
+}
+
+
+def _calls(times, stops, trips, routes):
+    by_trip = defaultdict(list)
+    for row in times:
+        by_trip[row["trip_id"]].append(row)
+    for trip in trips:
+        tid = trip["trip_id"]
+        path = sorted(by_trip[tid], key=lambda r: int(r["stop_sequence"]))
+        if len(path) < 3:
+            continue
+        names = [
+            next(
+                (k for k, pat in PORTS.items() if re.search(pat, stops[r["stop_id"]])),
+                "",
+            )
+            for r in path
+        ]
+        if (names[0], names[-1]) == ("tokyo", "hachijo"):
+            leg, field, hours = "am", "arrival_time", range(28, 33)
+        elif (names[0], names[-1]) == ("hachijo", "tokyo"):
+            leg, field, hours = "pm", "departure_time", range(11, 16)
+        else:
+            continue
+        for name, row in zip(names, path, strict=True):
+            if name not in ("miyake", "mikura"):
+                continue
+            clock = row.get(field, "")
+            if (
+                not re.fullmatch(r"\d{1,2}:[0-5]\d:[0-5]\d", clock)
+                or int(clock.split(":")[0]) not in hours
+            ):
+                continue
+            yield (
+                (name, leg),
+                trip["service_id"],
+                Sailing(
+                    tid,
+                    row["stop_id"],
+                    routes[trip["route_id"]],
+                    trip.get("direction_id", ""),
+                    path[0]["departure_time"],
+                ),
+            )
 
 
 def _sailings(blob, days):
@@ -147,15 +201,22 @@ def _sailings(blob, days):
         )
         candidates.append((trip["service_id"], sailing))
     result = {}
+    calls = list(_calls(times, stops, trips, routes))
     for day in days:
         active = _services(day, calendar, exceptions)
         matches = [s for service, s in candidates if service in active]
-        if len(matches) == 1:
-            result[day.strftime("%Y%m%d")] = matches[0]
+        targets = defaultdict(list)
+        for key, service, sailing in calls:
+            if service in active:
+                targets[key].append(sailing)
+        targets["hachijo", "am"] = matches
+        unique = {k: v[0] for k, v in targets.items() if len(v) == 1}
+        if unique:
+            result[day.strftime("%Y%m%d")] = unique
     return result
 
 
-def _status(alert):
+def _status(alert, island, local_stop):
     # Do not treat notices for an intermediate island as a report on Hachijo,
     # even if the operator has supplied only a whole-trip selector.
     text = unicodedata.normalize(
@@ -172,7 +233,31 @@ def _status(alert):
         text,
     ):
         return None
-    if re.search("御蔵|三宅", text):
+    if island != "hachijo":
+        if re.search(
+            "接岸できない|繰上|調査.{0,3}(?:終了|結果|予定|完了)|就航します|運航します|寄港します",
+            text,
+        ):
+            return None
+        names = {k for k, pat in PORTS.items() if k != "tokyo" and re.search(pat, text)}
+        if names and names != {island}:
+            return None
+        if not local_stop:
+            if alert.effect == gt.Alert.NO_SERVICE and re.fullmatch(
+                r"(?:本便は|この便は)?(?:全便|全区間|全航路)(?:が|は)?欠航(?:します|いたします)?[。.]*",
+                text,
+            ):
+                return CANCELLED
+            if not re.search(
+                f"(?:{PORTS[island]})島?港?(?:のみ|は|を|に限り)?(?:欠航|天候調査中|抜港|天気調査中)",
+                text,
+            ):
+                return None
+        if alert.effect == gt.Alert.NO_EFFECT or re.search(
+            "欠航.{0,4}(見込|おそれ|検討)|調査を行う予定", text
+        ):
+            return None
+    elif re.search(PORTS["mikura"], text) or re.search(PORTS["miyake"], text):
         # "八丈島行き" may only name the route. If intermediate ports are
         # mentioned, require Hachijo in the affected list, not just the title.
         target = r"(?:八丈島|八丈(?!島)|底土|八重根)(?:港)?(?!行|航路|方面|発)"
@@ -215,13 +300,15 @@ def _resolve(feed, schedule, now):
             until = min(expiry, max(ends))
         for selector in alert.informed_entity:
             service_day = selector.trip.start_date
-            sailing = schedule.get(service_day)
-            if not sailing or not sailing.matches(selector):
-                continue
-            arrival = (date.fromisoformat(service_day) + timedelta(days=1)).isoformat()
-            status = _status(alert)
-            by_status = found[arrival]
-            by_status[status] = min(by_status.get(status, until), until)
+            for (island, leg), sailing in schedule.get(service_day, {}).items():
+                if not sailing.matches(selector):
+                    continue
+                day = date.fromisoformat(service_day) + timedelta(days=int(leg == "am"))
+                if not 0 <= (day - now.date()).days <= 11:
+                    continue
+                status = _status(alert, island, selector.HasField("stop_id"))
+                by_status = found[day.isoformat(), island, leg]
+                by_status[status] = min(by_status.get(status, until), until)
     # Mixed, retracted or ambiguous information cannot confirm a cancellation.
     return {
         day: Notice(status, issued, end)
@@ -256,7 +343,7 @@ def load_report(key: str, now: datetime) -> Report:
             for s in item.alert.informed_entity
         }
         quarters = defaultdict(list)
-        for offset in range(-1, 11):
+        for offset in range(-1, 12):
             day = now.date() + timedelta(days=offset)
             if offset <= 0 or day.strftime("%Y%m%d") in announced:
                 quarters[day.year, (day.month - 1) // 3].append(day)
@@ -270,14 +357,28 @@ def load_report(key: str, now: datetime) -> Report:
         if not schedule:
             LOG.warning("東海汽船の対象便を時刻表から特定できませんでした。")
             return Report()
-        notices = _resolve(feed, schedule, now)
-        partial = len(schedule) < sum(map(len, quarters.values()))
+        resolved = _resolve(feed, schedule, now)
+        notices = {k[0]: v for k, v in resolved.items() if k[1] == "hachijo"}
+        calls = {k: v for k, v in resolved.items() if k[1] != "hachijo"}
+        partial = any(
+            (island, leg) not in schedule.get(day.strftime("%Y%m%d"), {})
+            for dates in quarters.values()
+            for day in dates
+            for island, leg in (
+                ("hachijo", "am"),
+                ("miyake", "am"),
+                ("mikura", "am"),
+                ("miyake", "pm"),
+                ("mikura", "pm"),
+            )
+            if 0 <= (day - now.date()).days + int(leg == "am") <= 11
+        )
         LOG.info(
             "東海汽船の運航情報を照合しました。対象日数 %d、表示件数 %d。",
             len(schedule),
-            len(notices),
+            len(resolved),
         )
-        return Report(notices, issued, partial)
+        return Report(notices, issued, partial, calls)
     except Exception:  # noqa: BLE001 - optional data must never halt publication
         # Do not include URLs, credentials or the response body in public logs.
         LOG.warning("東海汽船の運航情報を取得・照合できませんでした。")
