@@ -1,4 +1,4 @@
-"""Shadow predictions for tomorrow's Miyake and Mikura calls. No HTML or outcome inputs."""
+"""Operational and shadow predictions for tomorrow's Miyake and Mikura calls. No HTML or outcome inputs."""
 
 import json
 import logging
@@ -166,6 +166,51 @@ def compare_mikura_v2(trip, earlier=None):
             "trial": _combined(pm["trial"], change, joint),
         },
     }
+
+
+def mikura_noon_v3(points, base, v2):
+    """Match ops/ferry_analysis/mikura_v3.sql, including circular directions."""
+    if base is None or v2 is None:
+        return base, False
+    am, pm = points.get(6, {}), points.get(13, {})
+    a, b = am.get("ec_d"), pm.get("ec_d")
+    high, low = am.get("ec_hs"), pm.get("ec_hs")
+    easing = (
+        None not in (a, b, high, low)
+        and 0 <= a <= 360
+        and 0 <= b <= 360
+        and 0 <= low < min(2, high)
+        and high <= 40
+        and abs((b - a + 180) % 360 - 180) <= 15
+    )
+    return ((base + v2) / 2 if easing else v2), easing
+
+
+def operational_risk(trip, key, base):
+    """Only the lead studied before sailing is eligible for promotion."""
+    if trip.get("legacy") or trip["lead"] != 0 or base is None or key == "mikura_am":
+        return base, None
+    try:
+        if key in ("miyake_am", "miyake_pm"):
+            pair = compare_miyake(trip)[key[-2:]]
+            winner = max(
+                (k for k in ("base", "night", "daytime") if pair[k] is not None),
+                key=pair.get,
+            )
+            return pair["trial"], {
+                "base": "基本",
+                "night": "夜間の波高変化",
+                "daytime": "朝昼の波高変化",
+            }[winner]
+        if key == "mikura_pm":
+            pm = compare_mikura_v2(trip)["pm"]
+            risk, easing = mikura_noon_v3(route_inputs(trip)[0], base, pm["trial"])
+            return risk, "回復条件に該当" if easing else "回復条件に非該当"
+    except (OSError, KeyError, TypeError, ValueError, ArithmeticError):
+        logging.getLogger(__name__).exception(
+            "追加モデルを利用できません。基本モデルで計算します。"
+        )
+    return base, "基本モデルに切替"
 
 
 def trial_history(path, now, trip, key=TRIAL_KEY, *, earlier=None):

@@ -49,7 +49,7 @@ def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high
 
 
-def _sites(client, url, locations, times, **query):
+def _sites(client, url, locations, times, *, tolerance=0.08, **query):
     params = {
         "latitude": ",".join(str(lat) for lat, _ in locations),
         "longitude": ",".join(str(lon) for _, lon in locations),
@@ -67,8 +67,8 @@ def _sites(client, url, locations, times, **query):
         # Marine grids snap to neighboring cells. Check order before indexing.
         if not (
             isinstance(site, dict)
-            and _number(site.get("latitude"), lat - 0.08, lat + 0.08)
-            and _number(site.get("longitude"), lon - 0.08, lon + 0.08)
+            and _number(site.get("latitude"), lat - tolerance, lat + tolerance)
+            and _number(site.get("longitude"), lon - tolerance, lon + tolerance)
             and site.get("timezone") == "Asia/Tokyo"
             and site.get("utc_offset_seconds") == 32400
             and isinstance(site.get("hourly"), dict)
@@ -107,13 +107,16 @@ def _extras(site, index):
     return values
 
 
-def _trip(today, lead, wam, air, extras, winds):
+def _trip(today, lead, wam, air, extras, winds, *, gfs=False):
     departure = today + timedelta(days=lead)
     arrival = departure + timedelta(days=1)
     start = 24 * (lead + 1)
     model = "jma_msm" if lead < 2 else "jma_gsm" if lead < 10 else "ecmwf_ifs025"
     pressure = _value(air, start + 9, "pressure_msl_" + model, "hPa")
-    if pressure is None and model != "ecmwf_ifs025":
+    if gfs:
+        model = "gfs_global"
+        pressure = _value(air, start + 9, "pressure_msl", "hPa")
+    elif pressure is None and model != "ecmwf_ifs025":
         # Some JMA runs do not extend to the required 09:00 JST. Never shift
         # the requested hour to compensate for the shorter forecast.
         model = "ecmwf_ifs025"
@@ -125,12 +128,12 @@ def _trip(today, lead, wam, air, extras, winds):
         "dep": departure.isoformat(),
         "lead": lead,
         "hachijo_msl_hpa": pressure,
-        "air_source": PRESSURE_SOURCES[model],
+        "air_source": "GFS" if gfs else PRESSURE_SOURCES[model],
         "points": [],
         "route": [],
     }
     if lead == 0:
-        # Optional for the Miyake shadow run only. Use the same hourly WAM response
+        # For the next-day Miyake model. Use the same hourly WAM response
         # as the route, from 22:00 JST on departure day through 05:00 on arrival.
         night = [
             _value(wam[1], index, "wave_height", "m")
@@ -248,8 +251,14 @@ def _fetch(today, client, allow_partial):
         extras = [None] * 3
     try:
         winds = _sites(
-            client, FORECAST, OFFSHORE[:3], times, models="ecmwf_ifs",
-            hourly="wind_gusts_10m", wind_speed_unit="ms", cell_selection="nearest",
+            client,
+            FORECAST,
+            OFFSHORE[:3],
+            times,
+            models="ecmwf_ifs",
+            hourly="wind_gusts_10m",
+            wind_speed_unit="ms",
+            cell_selection="nearest",
         )
     except (requests.RequestException, ValueError) as exc:
         logging.getLogger(__name__).warning(
@@ -276,4 +285,47 @@ def _fetch(today, client, allow_partial):
             )
     if not any(t["route"] for t in trips):
         raise ValueError("船の海況予報が全日欠測しています。")
+    # Preserve the primary WAM + JMA forecast even if a comparison feed fails.
+    for trip in trips:
+        if trip["route"]:
+            pressure = _value(
+                air, 24 * (trip["lead"] + 1) + 9, "pressure_msl_ecmwf_ifs025", "hPa"
+            )
+            if pressure is not None:
+                trip["_ec_pressure"] = pressure
+    try:
+        waves = _sites(
+            client,
+            MARINE,
+            OFFSHORE,
+            times,
+            tolerance=0.09,
+            models="ncep_gfswave016",
+            cell_selection="sea",
+            hourly="wave_height,wave_period,wave_direction",
+        )
+        sky = _sites(
+            client,
+            FORECAST,
+            (*OFFSHORE[:3], HACHIJO),
+            times,
+            tolerance=0.13,
+            models="gfs_global",
+            hourly="pressure_msl,wind_gusts_10m",
+            wind_speed_unit="ms",
+            cell_selection="nearest",
+        )
+        for trip in trips:
+            if not trip["route"]:
+                continue
+            try:
+                trip["_gfs"] = _trip(
+                    today, trip["lead"], waves, sky[3], [None] * 3, sky[:3], gfs=True
+                )
+            except ValueError:
+                continue
+    except (requests.RequestException, ValueError) as exc:
+        logging.getLogger(__name__).warning(
+            "GFSの比較予報を取得できません (%s)。", type(exc).__name__
+        )
     return trips

@@ -1,3 +1,4 @@
+{% from "ferry/_compare.html" import pair %}
 {% import "ferry/_history.html" as hist %}
 {% import "ferry/_marine.html" as marine %}
 {# Flight styles are shared. Ferry scores and labels are supplied by the ferry view model. #}
@@ -47,6 +48,7 @@
   </p>
   {% endif %}
   {% if d.score is not none %}
+  {{ pair(d.comparison.get("9") if d.comparison else none) }}
   {% if d.pressure_used is not none %}
   <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
   {% endif %}
@@ -117,6 +119,7 @@
           </div>
           <div class="forecast-tile__result">
             {{ result(d) }}
+            {% if d.score is not none %}{{ pair(d.comparison.get("9") if d.comparison else none) }}{% endif %}
             {% if d.route %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
           </div>
           {% if d.yaene %}

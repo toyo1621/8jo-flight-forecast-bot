@@ -287,6 +287,29 @@ def make_board(weather, now, *, records=None, notices=None):
     return board, {"trips": trips, "fetched_at": now.isoformat()}
 
 
+def _attach_comparisons(trip, now):
+    """Run the same scoring rules per source. Cache only the five pairs of scores."""
+    gfs = trip.pop("_gfs", None)
+    pressure = trip.pop("_ec_pressure", None)
+    ec = {**trip, "hachijo_msl_hpa": pressure} if pressure is not None else None
+    pairs = {str(h): {} for h in (5, 6, 9, 13, 14)}
+    for label, source in (("GFS", gfs), ("ECMWF", ec)):
+        if not source:
+            continue
+        try:
+            scores = {9: _row(source, now, {})["score"]}
+            for island in island_boards([source]):
+                for call in island["days"][0]["calls"]:
+                    scores[call["hour"]] = call["score"]
+            for point in source["route"]:
+                hour = point["hr"]
+                if hour in scores and point.get("gust") is not None:
+                    pairs[str(hour)][label] = scores[hour]
+        except (OSError, KeyError, ValueError, TypeError, ArithmeticError):
+            logging.getLogger(__name__).exception("%sの比較を保留します。", label)
+    trip["comparison"] = pairs
+
+
 def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
@@ -309,6 +332,9 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
     }
     try:
         weather = fetch_ferry_weather(now.date(), allow_partial=True)
+        for trip in weather:
+            if "_ec_pressure" in trip or "_gfs" in trip:
+                _attach_comparisons(trip, now)
         board, payload = make_board(
             weather, now, records=records, notices=report.notices
         )
@@ -326,6 +352,13 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         except (KeyError, OSError, ValueError, TypeError, ArithmeticError):
             logging.getLogger(__name__).exception("途中島の試算を保留します。")
             islands = []
+        if islands:
+            # Preserve uncancelled model scores separately from the parallel estimates.
+            scores = {
+                str(c["hour"]): c["score"]
+                for island in islands for c in island["days"][0]["calls"]
+            }
+            weather[0]["port_scores"] = payload["trips"][0]["port_scores"] = scores
         html = render_template(
             "ferry/index.html", ferry=board, payload=payload, islands=islands, **context
         )

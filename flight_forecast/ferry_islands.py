@@ -153,13 +153,17 @@ def _call(key, hour, points, trip, route, arrival):
     inputs = {**wave_inputs(point), **route}
     gust = point.get("gust")
     level, factor = gust_adjustment(gust)
-    score = None
+    from flight_forecast.ferry_trial import operational_risk
+
+    score = method = None
     if 0 <= trip["lead"] < SCORE_DAYS and inputs["height"] is not None:
-        risk = predict(model, inputs)
+        risk, method = operational_risk(trip, key, predict(model, inputs))
         if risk is not None:
             score = ferry_score(risk, trip["lead"] + 1, gust)
     return {
         "hour": hour,
+        "method": method,
+        "comparison": trip.get("comparison", {}).get(str(hour)),
         "gust": gust,
         "gust_level": level,
         "gust_factor": factor,
@@ -184,6 +188,7 @@ def _day(trip, slug, am, pm):
         "date": day.strftime("%m/%d") + "（" + "月火水木金土日"[day.weekday()] + "）",
         "departure": date.fromisoformat(trip["dep"]).strftime("%m/%d"),
         "lead": trip["lead"],
+        "night_peak": trip.get("miyake_night_peak"),
         "peak": route["peak"],
         "pressure": route["pressure"],
         "calls": [
@@ -197,7 +202,8 @@ def _saved(saved, slug, am, pm):
     if not saved:
         return None
     try:
-        row = _day(saved["trip"], slug, am, pm)
+        # A legacy departure cache must retain its original model on arrival day.
+        row = _day({**saved["trip"], "legacy": "port_scores" not in saved["trip"]}, slug, am, pm)
         stamp = datetime.fromisoformat(saved["captured"]).astimezone(JST)
         return {**row, "captured": stamp.strftime("%m/%d %H:%M")}
     except (KeyError, TypeError, ValueError, ArithmeticError):

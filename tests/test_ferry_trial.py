@@ -26,7 +26,7 @@ def example():
     return trip
 
 
-def test_published_noon_model_is_not_changed_by_conditional_model():
+def test_published_noon_keeps_v2_outside_recovery():
     trip = example()
     before = island_boards([trip])
     pair = compare_mikura(trip)
@@ -35,7 +35,7 @@ def test_published_noon_model_is_not_changed_by_conditional_model():
     assert pair["trial"] == pytest.approx(0.7433052081940201)
     assert before == island_boards([trip])
     assert before[1]["days"][0]["calls"][1]["score"] == pytest.approx(
-        100 * (1 - pair["base"])
+        100 * (1 - pair["trial"])
     )
 
 

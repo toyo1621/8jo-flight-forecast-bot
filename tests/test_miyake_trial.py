@@ -27,7 +27,7 @@ def trip_for(night, afternoon):
     ("night", "afternoon", "winner"),
     [(3.8, 2.7, "night"), (2.8, 1.6, "daytime"), (2.8, 3.5, "base")],
 )
-def test_miyake_uses_larger_risk_per_call_without_affecting_scores(
+def test_miyake_uses_larger_risk_per_call_for_public_scores(
     night, afternoon, winner
 ):
     trip = trip_for(night, afternoon)
@@ -40,7 +40,7 @@ def test_miyake_uses_larger_risk_per_call_without_affecting_scores(
             == pair[winner]
             == max(pair[k] for k in ("base", "night", "daytime"))
         )
-        assert call["score"] == pytest.approx(100 * (1 - pair["base"]))
+        assert call["score"] == pytest.approx(100 * (1 - pair["trial"]))
     assert pairs["am"]["base"] != pairs["pm"]["base"]
     if winner == "night":
         assert pairs["am"]["night"] == pytest.approx(0.5017730252)
