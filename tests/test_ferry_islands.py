@@ -165,7 +165,7 @@ def test_overview_shows_all_five_scores_through_day_eleven():
 
 @pytest.mark.parametrize(
     ("risk", "expected"),
-    [(1, [2.0] * 3 + [7.0] * 3 + [10.0] * 5), (0, [97.0] * 2 + [93.5] + [90.0] * 3 + [87.0] * 5), (None, [None] * 11)],
+    [(1, [2.0] * 3 + [7.0] * 3 + [10.0] * 5), (0, [97.0, 95.0, 93.0, 91.0, 90.0, 90.0] + [87.0] * 5), (None, [None] * 11)],
 )
 def test_same_display_limits_as_hachijo_and_no_floor_on_missing_data(risk, expected):
     rows = weather(NOW.date())
@@ -224,6 +224,6 @@ def test_gust_applies_once_before_bounds_to_all_calls(gust, factor):
                     assert call["gust_factor"] == factor
     board, _ = make_board(trips, now)
     for i, row in enumerate(board["near"] + board["week"]):
-        cap = 97 if i < 2 else 93.5 if i == 2 else 90 if i < 6 else 87
+        cap = ([97, 95, 93, 91, 90, 90] + [87] * 5)[i]
         assert row["score"] == pytest.approx(min(cap, 100 * (1 - row["risk"]) * factor))
         assert row["gust_factor"] == factor

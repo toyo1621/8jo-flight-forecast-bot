@@ -6,9 +6,11 @@ def score_floor(days):
 
 
 def score_cap(days):
-    if days == 3:
-        return 93.5
-    return 97.0 if days <= 2 else 90.0 if days <= 6 else 87.0
+    if days <= 1:
+        return 97.0
+    if days <= 4:
+        return {2: 95.0, 3: 93.0, 4: 91.0}[days]
+    return 90.0 if days <= 6 else 87.0
 
 
 def bounded_score(value, days):

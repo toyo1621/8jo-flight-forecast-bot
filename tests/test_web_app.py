@@ -634,7 +634,7 @@ def test_low_typhoon_impact_does_not_adjust_next_week():
             typhoon_impacts_by_date={"2026-06-28": "low"},
         )
 
-    assert [flight["probability"] for flight in days[0]["flights"]] == [90.0, 90.0, 90.0]
+    assert [flight["probability"] for flight in days[0]["flights"]] == [91.0, 91.0, 91.0]
     assert all("台風接近リスク" not in flight["warning_msg"] for flight in days[0]["flights"])
 
 
@@ -653,7 +653,7 @@ def test_missing_typhoon_impact_is_not_assumed_low():
             typhoon_impacts_by_date={},
         )
 
-    assert days[0]["flights"][0]["probability"] == 90.0
+    assert days[0]["flights"][0]["probability"] == 91.0
     assert "台風接近リスク" not in days[0]["flights"][0]["warning_msg"]
 
 
@@ -1776,8 +1776,8 @@ def test_workflows_run_tests_and_data_quality_reports():
 
 
 
-@pytest.mark.parametrize("lead,low,high", [(0, 2, 97), (2, 2, 97), (3, 2, 93.5),
-                                            (4, 7, 90), (6, 7, 90), (7, 10, 87), (10, 10, 87)])
+@pytest.mark.parametrize("lead,low,high", [(0, 2, 97), (1, 2, 97), (2, 2, 95), (3, 2, 93),
+                                            (4, 7, 91), (5, 7, 90), (6, 7, 90), (7, 10, 87), (10, 10, 87)])
 def test_public_score_limits_by_flight_day(lead, low, high):
     today = date(2026, 6, 20) - timedelta(days=lead)
     with (

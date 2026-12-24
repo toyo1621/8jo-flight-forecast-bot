@@ -301,7 +301,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
-        "score_caps": [score_cap(day) for day in (1, 3, 4, 7)],
+        "score_caps": [score_cap(day) for day in (1, 2, 3, 4, 5, 7)],
         "score_floors": [score_floor(day) for day in (1, 4, 7)],
         "guide": GUIDE,
     }

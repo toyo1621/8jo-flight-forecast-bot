@@ -334,8 +334,8 @@ def test_high_pressure_only_uses_training_limit_without_changing_forecast():
     expected = score_trip({**trip, "hachijo_msl_hpa": 1029.6})
     assert row["pressure_used"] == 1029.6
     assert row["parts"] == expected["parts"]
-    assert row["score"] == 97.0 and row["score_label"] == "97.0"
-    assert row["cap_reduction"] == pytest.approx(100 * (1 - expected["risk"]) - 97)
+    assert row["score"] == 95.0 and row["score_label"] == "95.0"
+    assert row["cap_reduction"] == pytest.approx(100 * (1 - expected["risk"]) - 95)
     assert row["history"]["similar_operated"] == 10
     with (
         app.app_context(),
@@ -345,7 +345,7 @@ def test_high_pressure_only_uses_training_limit_without_changing_forecast():
     proof = html.split('id="proof-1"', 1)[1].split("</template>", 1)[0]
     assert "判定保留" not in proof
     assert "標準点からの加減点" in proof
-    assert "平均気圧でも表示上限の97.0点" in proof
+    assert "平均気圧でも表示上限の95.0点" in proof
     assert "<dt>標準点</dt><dd>89.9</dd>" in proof
     assert "<dt>海面気圧</dt><dd>0.0</dd>" in proof
     assert "1029.8 hPa" in proof and "1029.6 hPa" in proof
@@ -428,7 +428,7 @@ def test_signed_display_reconciles_with_capped_score_across_training_sample(days
         model = score_trip(trip, days_to_arrival=days)
         decision = _decision({**model, "route": [True], "lead": days - 1}, {})
         raw = 100 * (1 - model["risk"])
-        expected = max(floor, min({1: 97, 4: 90, 7: 87}[days], raw))
+        expected = max(floor, min({1: 97, 4: 91, 7: 87}[days], raw))
         assert decision["floor_applied"] == (raw < floor)
         assert decision["score"] == expected
         amounts = decision["display_parts"]
