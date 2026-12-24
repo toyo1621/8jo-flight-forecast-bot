@@ -16,7 +16,7 @@ from flight_forecast.ferry_islands import (
     route_inputs,
     wave_inputs,
 )
-from flight_forecast.ferry_model import display_score, score_floor
+from flight_forecast.ferry_model import ferry_score
 from flight_forecast.ferry_trial import MIKURA_V2_KEY, MIYAKE_KEY
 
 NAMES = {"hachijo": "八丈島", "miyake": "三宅島", "mikura": "御蔵島"}
@@ -216,7 +216,7 @@ def forecast(trip, captured, now, cache, source, revision):
             score = (
                 None
                 if risk is None
-                else display_score(100 * (1 - risk), score_floor(lead))
+                else ferry_score(risk, lead, points[hour].get("gust"))
             )
             calls.append(
                 dict(

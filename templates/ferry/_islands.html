@@ -13,7 +13,7 @@
   {% set units = {"w5": " m", "peak": " m", "pressure": " hPa", "height": " m", "period": " 秒", "direction": "°"} %}
   <details>
     <summary>{{ leg }}　条件が近い{{ h.examples|length }}便 <span>運航 {{ h.examples|rejectattr("cancelled")|list|length }}　欠航 {{ h.examples|selectattr("cancelled")|list|length }}</span></summary>
-    <p class="ferry-caption">スコアに使う予報条件が近い順です。予報値と実際の運航結果を表示します。</p>
+    <p class="ferry-caption">突風補正前のモデルで使う予報条件が近い順です。予報値と実際の運航結果を表示します。</p>
     <div class="ferry-table-scroll">
       <table class="ferry-sea-table">
         <caption class="visually-hidden">{{ leg }}の条件が近い過去便</caption>
@@ -42,6 +42,8 @@
       <tr><th>寄港の目安</th>{% for c in d.calls %}<td>{{ score(c) }}</td>{% endfor %}</tr>
       <tr><th>波高</th>{% for c in d.calls %}<td>{{ n(c.wave," m") }}</td>{% endfor %}</tr>
       <tr><th>波周期</th>{% for c in d.calls %}<td>{{ n(c.period," 秒") }}</td>{% endfor %}</tr>
+      <tr><th>最大瞬間風速</th>{% for c in d.calls %}<td>{{ n(c.gust," m/s",1) }}</td>{% endfor %}</tr>
+      <tr><th>突風補正</th>{% for c in d.calls %}<td>{% if c.score is none %}—{% elif c.gust is none %}欠測・補正なし{% else %}{{ c.gust_level }}{% if c.gust_factor < 1 %}（×{{ c.gust_factor }}）{% endif %}{% endif %}</td>{% endfor %}</tr>
       <tr><th>波の来る方位</th>{% for c in d.calls %}<td>{{ n(c.direction,"°",0) }}</td>{% endfor %}</tr>
       </tbody>
     </table>
@@ -54,7 +56,7 @@
     {% elif d.lead == 0 %}
       <p>朝は6時、昼は13時の波高・波周期・波の来る方位から、それぞれの寄港の目安を計算します。</p>
     {% else %}
-      <p>寄港日の2〜{{ island.score_days }}日前は、朝と昼それぞれの波高だけを使います。</p>
+      <p>寄港日の2〜{{ island.score_days }}日前は、朝と昼それぞれの波高を基に突風補正を行います。</p>
     {% endif %}
     {% if d.calls|selectattr("score","none")|list %}<p class="pressure-note">予報の欠測または学習範囲外のため、該当する時間帯の判定を保留しています。</p>{% endif %}
     <h5>計算対象の過去実績</h5>

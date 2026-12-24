@@ -10,7 +10,7 @@ from statistics import pstdev
 
 from flight_forecast.app_config import JST
 from flight_forecast.ferry_alerts import ORIGINAL
-from flight_forecast.ferry_model import display_score, score_floor
+from flight_forecast.ferry_model import ferry_score, gust_adjustment
 
 ISLANDS = {"miyake": ("三宅島", 5, 14), "mikura": ("御蔵島", 6, 13)}
 SCORE_DAYS = 11
@@ -151,13 +151,18 @@ def _call(key, hour, points, trip, route, arrival):
     # lead=0 means tomorrow's call. Only that lead has validated direction data.
     model = stages["next"] if not trip["lead"] else stages.get("later", stages["next"])
     inputs = {**wave_inputs(point), **route}
+    gust = point.get("gust")
+    level, factor = gust_adjustment(gust)
     score = None
     if 0 <= trip["lead"] < SCORE_DAYS and inputs["height"] is not None:
         risk = predict(model, inputs)
         if risk is not None:
-            score = display_score(100 * (1 - risk), score_floor(trip["lead"] + 1))
+            score = ferry_score(risk, trip["lead"] + 1, gust)
     return {
         "hour": hour,
+        "gust": gust,
+        "gust_level": level,
+        "gust_factor": factor,
         "wave": inputs["height"],
         "period": inputs["period"],
         "direction": point.get("ec_d"),

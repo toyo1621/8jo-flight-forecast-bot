@@ -8,19 +8,23 @@ import math
 from collections.abc import Mapping
 from itertools import permutations
 
-MAX_SCORE = 97.0
+from flight_forecast.score_limits import bounded_score
 
 
-def score_floor(days_to_arrival):
-    if days_to_arrival <= 3:
-        return 2.0
-    if days_to_arrival <= 6:
-        return 7.0
-    return 10.0
+def gust_adjustment(gust):
+    """Hourly ECMWF gust at the call, in m/s. Older snapshots have no gust."""
+    if gust is None:
+        return "欠測", 1.0
+    if gust >= 21:
+        return "中", 0.95
+    if gust >= 18:
+        return "小", 0.98
+    return "なし", 1.0
 
 
-def display_score(value, floor):
-    return max(floor, min(value, MAX_SCORE))
+def ferry_score(risk, days, gust):
+    _, factor = gust_adjustment(gust)
+    return bounded_score(100 * (1 - risk) * factor, days)
 
 
 # 371 arrivals from 2025-11-18 to 2026-11-29.
