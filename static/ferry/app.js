@@ -173,6 +173,7 @@ function dateLabels(){
   for(const el of root.querySelectorAll('[data-odpt-until]')){
    if(now < Number(el.dataset.odptUntil)*1000)continue
    if(el.matches('.ferry-release, .ferry-review'))el.hidden=true
+   else if(el.matches('.port-cancel'))el.textContent='公式で確認'
    else el.textContent='運航状況は公式でご確認ください'
    el.closest('.forecast-tile--cancelled')?.classList.remove('forecast-tile--cancelled')
    el.closest('.ferry-today--cancelled')?.classList.remove('ferry-today--cancelled')

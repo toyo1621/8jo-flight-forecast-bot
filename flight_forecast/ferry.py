@@ -298,6 +298,8 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         "odpt_checked": report.issued and report.issued.strftime("%m/%d %H:%M"),
         "odpt_until": report.issued and int(report.issued.timestamp()) + DISPLAY_LIMIT,
         "odpt_partial": report.partial,
+        "port_notices": report.calls,
+        "today_iso": now.date().isoformat(),
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
@@ -312,6 +314,15 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         )
         try:
             islands = island_boards(weather, records.get(now.date()))
+            for island in islands:
+                for day in [island["saved"], *island["days"]]:
+                    if not day:
+                        continue
+                    for leg, call in zip(("am", "pm"), day["calls"], strict=True):
+                        notice = report.calls.get((day["arr"], island["slug"], leg))
+                        if notice:
+                            call["notice"] = notice
+                            call["cancelled"] = notice.status == CANCELLED
         except (KeyError, OSError, ValueError, TypeError, ArithmeticError):
             logging.getLogger(__name__).exception("途中島の試算を保留します。")
             islands = []
