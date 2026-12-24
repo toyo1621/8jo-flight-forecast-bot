@@ -19,13 +19,13 @@ from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
 from flight_forecast.ferry_islands import island_boards
 from flight_forecast.ferry_model import (
-    MAX_SCORE,
-    display_score,
-    score_floor,
+    ferry_score,
+    gust_adjustment,
     score_trip,
 )
 from flight_forecast.ferry_odpt import CANCELLED, DISPLAY_LIMIT, REVIEW, load_report
 from flight_forecast.ferry_weather import fetch_ferry_weather
+from flight_forecast.score_limits import bounded_score, score_cap, score_floor
 
 OFFICIAL = "https://www.tokaikisen.co.jp/schedule/#Hachijojima"
 WEEK = "月火水木金土日"
@@ -90,10 +90,10 @@ def _notice(arrival, now, notices):
     return {}
 
 
-def _display_parts(row, score, floor):
+def _display_parts(row, score, days):
     """Compare pressure last and split the wave effect across both orders."""
     def tenths(value):
-        return round(round(display_score(value, floor), 1) * 10)
+        return round(round(bounded_score(value, days), 1) * 10)
 
     base = tenths(row["avg"])
     waves = row["wave_scores"]
@@ -143,9 +143,14 @@ def _decision(row, notice):
         }
     raw = 100 * (1 - row["risk"])
     # lead counts days to departure. Today's saved forecast also has lead=0.
-    floor = score_floor(row["lead"] + 1)
-    score = display_score(raw, floor)
-    parts = _display_parts(row, score, floor)
+    days = row["lead"] + 1
+    gust = next((p.get("gust") for p in row["route"]
+                 if isinstance(p, dict) and p.get("hr") == 9), None)
+    level, factor = gust_adjustment(gust)
+    before = bounded_score(raw, days)
+    score = ferry_score(row["risk"], days, gust)
+    parts = _display_parts(row, before, days)
+    raw *= factor
     label = max(parts, key=lambda key: abs(parts[key]))
     if not parts[label]:
         short = "標準点と同じ"
@@ -159,19 +164,25 @@ def _decision(row, notice):
     return {
         "score": score,
         "score_label": f"{score:.1f}",
-        "floor_applied": raw < floor,
-        "cap_reduction": max(0.0, raw - MAX_SCORE),
+        "gust": gust,
+        "gust_factor": factor,
+        "gust_level": level,
+        "before_gust": before,
+        "display_base": bounded_score(row["avg"], days),
+        "ceiling": score_cap(days),
+        "floor_applied": raw < score_floor(days),
+        "cap_reduction": max(0.0, raw - score_cap(days)),
         "low": raw < 60,
         "official": None,
         "symbol": "◎"
-        if raw >= 95
+        if score >= 95
         else "〇"
-        if raw >= 75
+        if score >= 75
         else "△"
-        if raw >= 35
+        if score >= 35
         else "×",
         "display_parts": parts,
-        "neutral_score": display_score(row["wave_scores"]["both"], floor),
+        "neutral_score": bounded_score(row["wave_scores"]["both"], days),
         "short": short,
         "reason": f"欠航リスクは{risk}。{reason}",
     }
@@ -290,7 +301,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
-        "max_score": MAX_SCORE,
+        "score_caps": [score_cap(day) for day in (1, 3, 7)],
         "score_floors": [score_floor(day) for day in (1, 4, 7)],
         "guide": GUIDE,
     }

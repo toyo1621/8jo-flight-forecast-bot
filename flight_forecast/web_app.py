@@ -59,6 +59,7 @@ from flight_forecast.presentation import (
     decorate_flight_for_display,
     flight_display_end,
 )
+from flight_forecast.score_limits import bounded_score
 from flight_forecast.service_announcements import service_announcement
 from flight_forecast.typhoon_impact import (
     has_factor_breakdown,
@@ -661,9 +662,13 @@ def build_daily_forecasts(
             )
             confidence = ensemble_evaluation.confidence
             result = _with_typhoon_impact(result, typhoon_impact)
+            days_out = (date.date() - reference_date).days
+            result = {**result, "probability": bounded_score(result.get("probability"), days_out)}
             model_probabilities = ensemble_evaluation.model_probabilities
             model_probabilities = {
-                model: _with_typhoon_probability_adjustment(probability, typhoon_impact)
+                model: bounded_score(
+                    _with_typhoon_probability_adjustment(probability, typhoon_impact), days_out
+                )
                 for model, probability in model_probabilities.items()
             }
             model_risks = ensemble_evaluation.model_risks

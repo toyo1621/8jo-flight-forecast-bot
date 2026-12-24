@@ -79,14 +79,14 @@ def _sites(client, url, locations, times, **query):
     return sites
 
 
-def _value(site, index, key, unit):
+def _value(site, index, key, unit, limits=None):
     if site is None or site["hourly_units"].get(key) != unit:
         return None
     series = site["hourly"].get(key)
     if not isinstance(series, list) or len(series) != len(site["hourly"]["time"]):
         return None
     value = series[index]
-    return value if _number(value, *LIMITS[unit]) else None
+    return value if _number(value, *(limits or LIMITS[unit])) else None
 
 
 def _extras(site, index):
@@ -107,7 +107,7 @@ def _extras(site, index):
     return values
 
 
-def _trip(today, lead, wam, air, extras):
+def _trip(today, lead, wam, air, extras, winds):
     departure = today + timedelta(days=lead)
     arrival = departure + timedelta(days=1)
     start = 24 * (lead + 1)
@@ -167,6 +167,9 @@ def _trip(today, lead, wam, air, extras):
         if hour <= 9:
             outbound[site] = height
         if site < 3:
+            point["gust"] = _value(
+                winds[site], index, "wind_gusts_10m", "m/s", (0, 120)
+            )
             point.update(_extras(extras[site], index))
             trip["points"].append(point)
             tag, key = (("h", "hachijo"), ("m", "miyake"), ("k", "mikura"))[site]
@@ -243,10 +246,20 @@ def _fetch(today, client, allow_partial):
             type(exc).__name__,
         )
         extras = [None] * 3
+    try:
+        winds = _sites(
+            client, FORECAST, OFFSHORE[:3], times, models="ecmwf_ifs",
+            hourly="wind_gusts_10m", wind_speed_unit="ms", cell_selection="nearest",
+        )
+    except (requests.RequestException, ValueError) as exc:
+        logging.getLogger(__name__).warning(
+            "船の突風予報が取得できないため補正を省略します (%s)。", type(exc).__name__
+        )
+        winds = [None] * 3
     trips = []
     for lead in range(11):
         try:
-            trips.append(_trip(today, lead, wam, air, extras))
+            trips.append(_trip(today, lead, wam, air, extras, winds))
         except ValueError as exc:
             if not allow_partial:
                 raise

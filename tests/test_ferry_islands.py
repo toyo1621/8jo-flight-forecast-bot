@@ -165,7 +165,7 @@ def test_overview_shows_all_five_scores_through_day_eleven():
 
 @pytest.mark.parametrize(
     ("risk", "expected"),
-    [(1, [2.0] * 3 + [7.0] * 3 + [10.0] * 5), (0, [97.0] * 11), (None, [None] * 11)],
+    [(1, [2.0] * 3 + [7.0] * 3 + [10.0] * 5), (0, [97.0] * 2 + [90.0] * 4 + [87.0] * 5), (None, [None] * 11)],
 )
 def test_same_display_limits_as_hachijo_and_no_floor_on_missing_data(risk, expected):
     rows = weather(NOW.date())
@@ -207,3 +207,23 @@ def test_similar_cases_use_the_corresponding_training_rows():
         assert [len(c["history"]["examples"]) for c in day["calls"]] == [10, 10]
     assert mikura["days"][0]["calls"][0]["history"]["columns"] == ("height", "period", "direction")
     assert mikura["days"][1]["calls"][0]["history"]["columns"] == ("height",)
+
+
+@pytest.mark.parametrize("gust,factor", [(None, 1), (17.9, 1), (18, .98), (20.9, .98), (21, .95)])
+def test_gust_applies_once_before_bounds_to_all_calls(gust, factor):
+    now = datetime(2026, 12, 25, tzinfo=JST)
+    trips = weather(now.date())
+    for trip in trips:
+        for point in trip["route"]:
+            point["gust"] = gust
+    with patch("flight_forecast.ferry_islands.predict", return_value=.2):
+        for board in island_boards(trips):
+            for day in board["days"]:
+                for call in day["calls"]:
+                    assert call["score"] == pytest.approx(80 * factor)
+                    assert call["gust_factor"] == factor
+    board, _ = make_board(trips, now)
+    for i, row in enumerate(board["near"] + board["week"]):
+        cap = 97 if i < 2 else 90 if i < 6 else 87
+        assert row["score"] == pytest.approx(min(cap, 100 * (1 - row["risk"]) * factor))
+        assert row["gust_factor"] == factor

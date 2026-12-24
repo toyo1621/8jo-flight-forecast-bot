@@ -55,7 +55,7 @@
   {% endif %}
   <h5>スコアの内訳 <small>標準点からの加減点</small></h5>
   <dl class="ferry-parts">
-    <div><dt>標準点</dt><dd>{{ "%.1f"|format(d.avg) }}</dd></div>
+    <div><dt>標準点</dt><dd>{{ "%.1f"|format(d.display_base) }}</dd></div>
     {% for label,value in d.display_parts.items() %}
     <div><dt>{{ label }}</dt><dd{% if value %} class="{{ 'plus' if value > 0 else 'minus' }}"{% endif %}>{{ '＋' if value > 0 else '−' if value < 0 else '' }}{{ "%.1f"|format(value|abs) }}</dd></div>
     {% endfor %}
@@ -64,10 +64,11 @@
   <p class="ferry-caption">到着までの日数に応じて、表示下限の{{ d.score_label }}点を適用しています。{% if not d.display_parts["海面気圧"] %}平均気圧でも同じ表示になるため、海面気圧の加減点は表示上0.0点です。{% endif %}</p>
   {% endif %}
   {% if d.display_parts["海面気圧"] %}
-  <p class="ferry-caption">同じ波高・波周期で、気圧が学習平均の {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa なら {{ "%.1f"|format(d.neutral_score) }}点。今回の {{ "%.1f"|format(d.pressure_used if d.pressure_used is not none else d.hachijo_msl_hpa) }} hPa を反映すると {{ d.score_label }}点です。</p>
-  {% elif d.score == max_score %}
-  <p class="ferry-caption">平均気圧でも表示上限の{{ max_score }}点に達するため、海面気圧の加減点は0.0点です。</p>
+  <p class="ferry-caption">同じ波高・波周期で、気圧が学習平均の {{ "%.1f"|format(d.center.hachijo_msl_hpa) }} hPa なら {{ "%.1f"|format(d.neutral_score) }}点。今回の {{ "%.1f"|format(d.pressure_used if d.pressure_used is not none else d.hachijo_msl_hpa) }} hPa を反映すると {{ "%.1f"|format(d.before_gust) }}点です。</p>
+  {% elif d.before_gust == d.ceiling %}
+  <p class="ferry-caption">平均気圧でも表示上限の{{ d.ceiling }}点に達するため、海面気圧の加減点は0.0点です。</p>
   {% endif %}
+  <p class="ferry-caption">八丈島沖9時の最大瞬間風速　{% if d.gust is none %}欠測・突風補正なし{% else %}{{ "%.1f"|format(d.gust) }} m/s　突風補正{{ d.gust_level }}{% if d.gust_factor < 1 %}（×{{ d.gust_factor }}）　上下限適用前の値に掛け、表示は {{ "%.1f"|format(d.before_gust) }} → {{ d.score_label }}点{% endif %}{% endif %}</p>
   {% endif %}
   {% if d.history %}{{ hist.past_results(d.history) }}{% endif %}
   {% if d.route %}{{ marine.route_table(d, guide) }}{% endif %}

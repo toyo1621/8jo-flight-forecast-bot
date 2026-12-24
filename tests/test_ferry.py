@@ -6,7 +6,6 @@ import pytest
 from flight_forecast.app_config import JST
 from flight_forecast.ferry import (
     HORIZON,
-    MAX_SCORE,
     _decision,
     make_board,
     render_ferry,
@@ -172,7 +171,8 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
     assert board["week"][-1]["brier"] == HORIZON[10][0]
     assert len(data["trips"]) == 11
     assert board["week"][-1]["sea"]["alerts"] == ["severe"]
-    assert board["week"][-1]["score"] == board["near"][0]["score"]
+    assert board["week"][-1]["risk"] == board["near"][0]["risk"]
+    assert board["week"][-1]["score"] == 87
     with (
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
@@ -361,7 +361,7 @@ def test_cap_also_applies_to_normal_pressure_and_weekly_forecasts():
     assert near["score"] == pytest.approx(100 * (1 - score_trip(rows[0])["risk"]))
     assert near["cap_reduction"] == 0
     assert week["pressure_used"] is None
-    assert week["score"] == 97 and week["cap_reduction"] > 0
+    assert week["score"] == 87 and week["cap_reduction"] > 0
 
 
 @pytest.mark.parametrize(
@@ -428,11 +428,11 @@ def test_signed_display_reconciles_with_capped_score_across_training_sample(days
         model = score_trip(trip, days_to_arrival=days)
         decision = _decision({**model, "route": [True], "lead": days - 1}, {})
         raw = 100 * (1 - model["risk"])
-        expected = max(floor, min(MAX_SCORE, raw))
+        expected = max(floor, min({1: 97, 4: 90, 7: 87}[days], raw))
         assert decision["floor_applied"] == (raw < floor)
         assert decision["score"] == expected
         amounts = decision["display_parts"]
-        assert round(model["avg"], 1) + sum(amounts.values()) == pytest.approx(
+        assert round(decision["display_base"], 1) + sum(amounts.values()) == pytest.approx(
             round(expected, 1)
         )
         assert decision["score_label"] == f"{expected:.1f}"
@@ -476,17 +476,17 @@ def test_pressure_bonus_on_december_28_uses_selected_model_and_no_extra_points()
         point["ec_t"] = period
     row = make_board(rows, now)[0]["week"][2]
     assert row["outward"] and round(row["avg"], 1) == 88.7
-    assert row["score_label"] == "95.8"
-    assert row["display_parts"] == {"波高": 2, "波周期": -5.3, "海面気圧": 10.4}
+    assert row["score_label"] == "90.0"
+    assert row["display_parts"] == {"波高": 1.8, "波周期": -5.1, "海面気圧": 4.6}
     with (
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
     ):
         html = render_ferry(now, "/")
     proof = html.split('data-proof="5"', 1)[1].split("</details>", 1)[0]
-    assert '<dt>海面気圧</dt><dd class="plus">＋10.4</dd>' in proof
+    assert '<dt>海面気圧</dt><dd class="plus">＋4.6</dd>' in proof
     assert '1015.1 hPa なら 85.4点' in proof
-    assert '1022.8 hPa を反映すると 95.8点' in proof
+    assert '1022.8 hPa を反映すると 90.0点' in proof
 
 
 def test_dual_model_applies_by_arrival_day_and_keeps_actual_sea_data():
@@ -505,7 +505,7 @@ def test_dual_model_applies_by_arrival_day_and_keeps_actual_sea_data():
     assert days[5]["risk"] == score_trip(
         {**rows[5], "hachijo_msl_hpa": 1029.6}, days_to_arrival=6
     )["risk"]
-    assert days[3]["score"] < days[2]["score"] == days[6]["score"]
+    assert days[3]["risk"] > days[2]["risk"] == days[6]["risk"]
     with (
         app.app_context(),
         patch("flight_forecast.ferry.fetch_ferry_weather", return_value=rows),
