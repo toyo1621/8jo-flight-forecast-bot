@@ -1,11 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 
 from flight_forecast.app_config import JST
 from flight_forecast.ferry import make_board, render_ferry
-from flight_forecast.ferry_islands import island_boards
+from flight_forecast.ferry_islands import _history_features, _models, island_boards
 from flight_forecast.ferry_odpt import CANCELLED, Notice, Report
 from flight_forecast.web_app import app
 from tests.test_ferry import weather
@@ -186,3 +186,24 @@ def test_long_horizon_uses_separate_models_and_local_holds():
     am, pm = k["days"][-1]["calls"]
     assert am["score"] > pm["score"]
     assert am["wave"] == 1 and pm["wave"] == 3
+
+
+def test_similar_cases_use_the_corresponding_training_rows():
+    for key, hour in {"miyake_am": 5, "miyake_pm": 14, "mikura_am": 6, "mikura_pm": 13}.items():
+        for model in _models()[key].values():
+            cases, _ = _history_features(
+                key, hour, tuple(model["features"]), model["through"]
+            )
+            assert len(cases) == model["n"]
+            assert sum(row[key] == 0 for row, _ in cases) == model["miss"]
+
+    early, = [t for t in weather(date(2025, 11, 18)) if t["lead"] == 0]
+    for island in island_boards([early]):
+        for c in island["days"][0]["calls"]:
+            assert all(row["date"] < early["arr"] for row in c["history"]["examples"])
+
+    miyake, mikura = island_boards(weather(NOW.date()))
+    for day in (miyake["days"][0], mikura["days"][0], mikura["days"][1]):
+        assert [len(c["history"]["examples"]) for c in day["calls"]] == [10, 10]
+    assert mikura["days"][0]["calls"][0]["history"]["columns"] == ("height", "period", "direction")
+    assert mikura["days"][1]["calls"][0]["history"]["columns"] == ("height",)

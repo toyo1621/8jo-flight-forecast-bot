@@ -8,6 +8,31 @@
   <strong class="call-score{% if v < 60 %} caution{% endif %}"><span class="week-symbol">{{ "◎" if v >= 95 else "〇" if v >= 75 else "△" if v >= 35 else "×" }}</span>{{ "%.1f"|format(v) }}</strong>
   {% endif %}
 {%- endmacro %}
+{% macro similar_history(h, leg) %}
+  {% set labels = {"w5": "5時の波高", "peak": "5地点最大波高", "pressure": "八丈島の海面気圧", "height": "波高", "period": "波周期", "direction": "波の来る方位"} %}
+  {% set units = {"w5": " m", "peak": " m", "pressure": " hPa", "height": " m", "period": " 秒", "direction": "°"} %}
+  <details>
+    <summary>{{ leg }}　条件が近い{{ h.examples|length }}便 <span>運航 {{ h.examples|rejectattr("cancelled")|list|length }}　欠航 {{ h.examples|selectattr("cancelled")|list|length }}</span></summary>
+    <p class="ferry-caption">スコアに使う予報条件が近い順です。予報値と実際の運航結果を表示します。</p>
+    <div class="ferry-table-scroll">
+      <table class="ferry-sea-table">
+        <caption class="visually-hidden">{{ leg }}の条件が近い過去便</caption>
+        <thead><tr><th>寄港予定日</th><th>実績</th>{% for col in h.columns %}<th>{{ labels[col] }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for row in h.examples %}
+          <tr><th scope="row"><time datetime="{{ row.date }}">{{ row.date[2:]|replace("-", "/") }}</time></th>
+            <td>{{ "欠航" if row.cancelled else "運航" }}</td>
+            {% for v in row["values"] %}
+            {% set col = h.columns[loop.index0] %}
+            <td>{{ n(v, units[col], 0 if col == "direction" else 1 if col == "pressure" else 2) }}</td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{% endmacro %}
 {% macro proof(island,d) %}
   <div class="ferry-proof stop-proof">
     <h4>{{ d.date }}　{{ island.name }}沖の海況</h4>
@@ -32,10 +57,14 @@
       <p>寄港日の2〜{{ island.score_days }}日前は、朝と昼それぞれの波高だけを使います。</p>
     {% endif %}
     {% if d.calls|selectattr("score","none")|list %}<p class="pressure-note">予報の欠測または学習範囲外のため、該当する時間帯の判定を保留しています。</p>{% endif %}
-    <h5>学習に使った過去の運航実績</h5>
-    {% for c in d.calls %}
-      <p class="ferry-caption">{{ "朝" if loop.first else "昼" }}　{{ c.n }}件（運航 {{ c.n-c.miss }}・欠航 {{ c.miss }}）</p>
-    {% endfor %}
+    <h5>計算対象の過去実績</h5>
+    <div class="ferry-history">
+      {% for c in d.calls %}
+      {% set leg = "朝" if loop.first else "昼" %}
+      <p class="ferry-caption">{{ leg }}　{{ c.n }}件（運航 {{ c.n-c.miss }}・欠航 {{ c.miss }}）</p>
+      {% if c.history and c.history.examples %}{{ similar_history(c.history, leg) }}{% endif %}
+      {% endfor %}
+    </div>
   </div>
 {% endmacro %}
 {% for island in islands %}

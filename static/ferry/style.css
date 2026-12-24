@@ -338,6 +338,8 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 #ferry-app .stop-proof .ferry-sea-table :is(td,th):not(:first-child) {text-align:right}
 #ferry-app .stop-proof .ferry-sea-table th {font-weight:500;color:#c6dce1}
 #ferry-app .stop-proof p {margin:4px 0}
+#ferry-app .stop-proof .ferry-table-scroll {overflow-x:auto}
+#ferry-app .stop-proof .ferry-history thead th {white-space:normal}
 #ferry-app .stop-board .week-grid {grid-template-columns:1.25fr repeat(4,minmax(0,1fr)) 3.6rem}
 @media(max-width:880px) {
   #ferry-app .stop-grid .call-score {font-size:1.52rem}

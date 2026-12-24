@@ -1,10 +1,12 @@
 """Experimental Miyake and Mikura calls. No Hachijo outcome or ODPT status is an input."""
 
+import csv
 import json
 from datetime import date, datetime
-from functools import lru_cache
-from math import cos, exp, isfinite, radians, sin
+from functools import cache, lru_cache
+from math import cos, exp, fsum, isfinite, radians, sin
 from pathlib import Path
+from statistics import pstdev
 
 from flight_forecast.app_config import JST
 from flight_forecast.ferry_alerts import ORIGINAL
@@ -49,6 +51,77 @@ def wave_inputs(point):
     return inputs
 
 
+@cache
+def _history_rows():
+    path = Path(__file__).with_name("ferry_island_history.csv")
+    with path.open(encoding="utf-8", newline="") as source:
+        return tuple(
+            {
+                "date": date.fromisoformat(record["date"]),
+                **{
+                    key: float(value) if value else None
+                    for key, value in record.items()
+                    if key != "date"
+                },
+            }
+            for record in csv.DictReader(source)
+        )
+
+
+@cache
+def _history_features(key, hour, features, through):
+    """Use the same rows and standardization as the corresponding frozen model."""
+    cases = []
+    for row in _history_rows():
+        if row[key] is None or row["date"].isoformat() > through:
+            continue
+        direction = row.get(f"d{hour}")
+        values = {
+            **row,
+            **wave_inputs({
+                "ec_hs": row.get(f"w{hour}"),
+                "ec_t": row.get(f"t{hour}"),
+                "ec_d": direction,
+            }),
+            "direction": direction,
+        }
+        if all(values.get(feature) is not None for feature in features):
+            cases.append((values, tuple(values[feature] for feature in features)))
+    scales = tuple(pstdev(column) or 1.0 for column in zip(*(v for _, v in cases)))
+    return cases, scales
+
+
+def _similar_history(key, hour, model, inputs, arrival):
+    features = tuple(model["features"])
+    cases, scales = _history_features(key, hour, features, model["through"])
+    current = tuple(inputs[feature] for feature in features)
+
+    def rank(case):
+        row, values = case
+        distance = fsum(
+            ((actual - past) / scale) ** 2
+            for actual, past, scale in zip(current, values, scales, strict=True)
+        )
+        return distance, -row["date"].toordinal()
+
+    # Published score uses the fitted coefficients, while the table lists examples.
+    eligible = (case for case in cases if case[0]["date"] < arrival)
+    shown = ("w5", "peak", "pressure") if key.startswith("miyake") else (
+        ("height", "period", "direction") if "east" in features else ("height",)
+    )
+    return {
+        "columns": shown,
+        "examples": [
+            {
+                "date": row["date"].isoformat(),
+                "cancelled": row[key] == 0,
+                "values": [row[c] for c in shown],
+            }
+            for row, _ in sorted(eligible, key=rank)[:10]
+        ],
+    }
+
+
 def mikura_am_risk(inputs):
     return predict(_models()["mikura_am"]["next"], inputs)
 
@@ -72,7 +145,7 @@ def route_inputs(trip):
     }
 
 
-def _call(key, hour, points, trip, route):
+def _call(key, hour, points, trip, route, arrival):
     point = points.get(hour, {})
     stages = _models()[key]
     # lead=0 means tomorrow's call. Only that lead has validated direction data.
@@ -91,6 +164,10 @@ def _call(key, hour, points, trip, route):
         "score": score,
         "n": model["n"],
         "miss": model["miss"],
+        "history": (
+            _similar_history(key, hour, model, inputs, arrival)
+            if score is not None else None
+        ),
     }
 
 
@@ -105,8 +182,8 @@ def _day(trip, slug, am, pm):
         "peak": route["peak"],
         "pressure": route["pressure"],
         "calls": [
-            _call(slug + "_am", am, points, trip, route),
-            _call(slug + "_pm", pm, points, trip, route),
+            _call(slug + "_am", am, points, trip, route, day),
+            _call(slug + "_pm", pm, points, trip, route, day),
         ],
     }
 
