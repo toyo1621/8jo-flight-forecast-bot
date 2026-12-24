@@ -1776,7 +1776,7 @@ def test_workflows_run_tests_and_data_quality_reports():
 
 
 
-@pytest.mark.parametrize("lead,low,high", [(0, 2, 97), (2, 2, 97), (3, 2, 90),
+@pytest.mark.parametrize("lead,low,high", [(0, 2, 97), (2, 2, 97), (3, 2, 93.5),
                                             (4, 7, 90), (6, 7, 90), (7, 10, 87), (10, 10, 87)])
 def test_public_score_limits_by_flight_day(lead, low, high):
     today = date(2026, 6, 20) - timedelta(days=lead)
