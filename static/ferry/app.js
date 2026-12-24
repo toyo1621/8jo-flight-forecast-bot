@@ -134,7 +134,6 @@ if(dialog){
 // Keep one canonical URL. A legacy date link always opens the Hachijo detail.
 const picker=$('island-switch')
 const choices=all('#island-switch button')
-const preference='sango.island'
 function selectIsland(slug){
  if(!picker)return
  if(!choices.some(b=>b.dataset.island===slug))slug='hachijo'
@@ -142,12 +141,9 @@ function selectIsland(slug){
  all('[data-visible-island]').forEach(el=>el.hidden=!el.dataset.visibleIsland.split(' ').includes(slug))
 }
 if(picker){
- let initial='hachijo'
- try {initial=localStorage.getItem(preference)||initial} catch {}
- selectIsland(location.hash?'hachijo':initial)
+ selectIsland('hachijo')
  for(const b of choices)b.onclick=()=>{
   selectIsland(b.dataset.island)
-  try {localStorage.setItem(preference,b.dataset.island)} catch {}
   if(location.hash)history.replaceState(null,'',location.pathname+location.search)
  }
  picker.hidden=false
