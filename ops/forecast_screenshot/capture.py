@@ -2,12 +2,15 @@
 
 import argparse
 import math
+import os
 import shutil
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.request import urlopen
 
 SITE = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
+if os.getenv("SCORE_DOMAINS") == "both":
+    SITE = "https://flightscore.8jo.app/"
 JST = timezone(timedelta(hours=9))
 WIDTH = 980
 CARD_DAYS = 3

@@ -78,6 +78,7 @@ jobs:
       - name: Wait for the slot and capture the latest published forecast
         if: steps.slot.outputs.name != ''
         env:
+          SCORE_DOMAINS: ${{ vars.SCORE_DOMAINS }}
           TARGET: ${{ steps.slot.outputs.target }}
         run: python -m ops.x_post.prepare --target "$TARGET"
 

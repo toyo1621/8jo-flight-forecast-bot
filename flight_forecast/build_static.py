@@ -21,6 +21,7 @@ from flight_forecast.bigquery_storage import (
     save_prediction_publication_candidates,
     save_prediction_snapshots,
 )
+from flight_forecast.domains import FERRY, FERRY_URL, LEGACY, SITE_URL
 from flight_forecast.ferry import render_ferry
 from flight_forecast.ferry_departures import CACHE as FERRY_CACHE
 from flight_forecast.forecast_archive import build_archive_days, public_archive_days
@@ -43,9 +44,8 @@ from flight_forecast.wind_statistics import build_wind_cancellation_summary
 
 DIST_DIR = BASE_DIR / "dist"
 FAVICON_VERSION = "20260905-1"
-SITE_URL = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
 FERRY_PATH = "38/"
-FERRY_URL = f"{SITE_URL}{FERRY_PATH}"
+
 GUIDE_URL = f"{SITE_URL}guide/"
 HISTORY_URL = f"{SITE_URL}history/"
 WIND_URL = f"{SITE_URL}wind/"
@@ -108,11 +108,11 @@ def _sitemap_entry(entry):
     return f"  <url><loc>{escape(entry['url'])}</loc>{lastmod}</url>\n"
 
 
-def write_search_assets(output_dir, page_urls=None):
+def write_search_assets(output_dir, page_urls=None, *, root=SITE_URL):
     page_urls = page_urls or [SITE_URL, GUIDE_URL]
     sitemap_urls = "".join(_sitemap_entry(entry) for entry in page_urls)
     (output_dir / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n",
+        f"User-agent: *\nAllow: /\n\nSitemap: {root}sitemap.xml\n",
         encoding="utf-8",
     )
     (output_dir / "sitemap.xml").write_text(
@@ -298,7 +298,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         )
     page_urls = [
         {"url": SITE_URL, "last_modified": bundle.get("data_updated_at")},
-        {"url": FERRY_URL},
+        *([] if FERRY_URL == FERRY else [{"url": FERRY_URL}]),
         {"url": GUIDE_URL},
         {"url": HISTORY_URL, "last_modified": historical_days[0]["date"] if historical_days else None},
         {"url": WIND_URL, "last_modified": wind_summary["last_date"]},
@@ -330,7 +330,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             page_description=DEFAULT_DESCRIPTION,
             page_heading="八丈島便 運航の目安",
             page_variant="home",
-            ferry_url=FERRY_PATH,
+            ferry_url=FERRY if FERRY_URL == FERRY else FERRY_PATH,
             asset_prefix="",
             has_date_pages=True,
             artifact_id=artifact_id,
@@ -645,7 +645,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
         )
         ferry_redirect = render_template(
-            "ferry/redirect.html", target=f"../{FERRY_PATH}", page_url=FERRY_URL
+            "ferry/redirect.html", target=FERRY if FERRY_URL == FERRY else "../38/", page_url=FERRY_URL
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -654,7 +654,9 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     (output_dir / "index.html").write_text(add_brand_assets(html), encoding="utf-8")
     ferry_dir = output_dir / FERRY_PATH
     ferry_dir.mkdir(exist_ok=True)
-    (ferry_dir / "index.html").write_text(ferry_html, encoding="utf-8")
+    (ferry_dir / "index.html").write_text(
+        ferry_redirect if FERRY_URL == FERRY else ferry_html, encoding="utf-8"
+    )
     legacy_dir = output_dir / "ferry"
     legacy_dir.mkdir(exist_ok=True)
     (legacy_dir / "index.html").write_text(ferry_redirect, encoding="utf-8")
@@ -701,6 +703,9 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         json.dumps(feed, ensure_ascii=False, allow_nan=False, indent=2) + "\n", encoding="utf-8"
     )
     shutil.copyfile(BASE_DIR / "templates" / "score_feed.html", feed_dir / "index.html")
+    if SITE_URL != LEGACY:
+        for path in [feed_dir / "index.html", output_dir / "static/flight-score.js"]:
+            path.write_text(path.read_text().replace(LEGACY, SITE_URL))
     manifest = {
         "artifact_id": artifact_id,
         "generated_at": generated_at,
@@ -720,6 +725,10 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    if os.getenv("SCORE_DOMAINS"):
+        from flight_forecast.ferry_site import export_ferry
+
+        export_ferry(output_dir, output_dir.parent / "dist-ferry", ferry_html, manifest)
     print(
         f"Built {output_dir / 'index.html'} with {len(days)} forecast days, "
         f"{len(rendered_date_pages)} current date pages, "

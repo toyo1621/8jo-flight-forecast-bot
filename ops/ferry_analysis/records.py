@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 
 from flight_forecast.app_config import JST
+from flight_forecast.domains import FERRY_URL
 from flight_forecast.ferry import _row
 from flight_forecast.ferry_alerts import HOURS, ORIGINAL, REFERENCE
 from flight_forecast.ferry_departures import DEPARTURE
@@ -22,7 +23,7 @@ from flight_forecast.ferry_trial import MIKURA_V2_KEY, MIYAKE_KEY
 NAMES = {"hachijo": "八丈島", "miyake": "三宅島", "mikura": "御蔵島"}
 SLUGS = {"hachijo": "hachijojima", "miyake": "miyakejima", "mikura": "mikurasima"}
 POINTS = ORIGINAL | REFERENCE
-SITE = "https://toyo1621.github.io/8jo-flight-forecast-bot/38/"
+SITE = FERRY_URL
 
 
 class _Table(HTMLParser):

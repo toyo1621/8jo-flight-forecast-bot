@@ -52,4 +52,4 @@ jobs:
         run: >-
           python -m flight_forecast.publish_prediction_snapshots
           --artifact-id "$ARTIFACT_ID"
-          --public-url "https://toyo1621.github.io/8jo-flight-forecast-bot/"
+          --public-url "${{ vars.SCORE_DOMAINS == 'both' && 'https://flightscore.8jo.app/' || 'https://toyo1621.github.io/8jo-flight-forecast-bot/' }}"
