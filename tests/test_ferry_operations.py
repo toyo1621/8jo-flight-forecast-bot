@@ -264,3 +264,101 @@ def test_tonight_decision_time_is_shown_only_before_it_is_due():
     before = ops.parse_operations(html, NOW.replace(hour=16, minute=50))[key]
     assert before.status == "天候調査中" and before.event == "最終決定 17:00"
     assert not ops.parse_operations(html, NOW.replace(hour=17))[key].event
+
+
+HACHIJO = TODAY, "hachijo", "am"
+
+
+def hachijo(*, returning=False, **changes):
+    fields = {
+        "island": "Hachijojima",
+        "title": "八丈島行き",
+        "port": "底土港",
+        "note": "08:35入港予定",
+        "issued": "09:03",
+    }
+    if returning:
+        fields.update(
+            title="八丈島発",
+            origin="東京行",
+            clock="09:40",
+            ship=2400,
+            note="09:20繰上出港",
+        )
+    return board(**(fields | changes))
+
+
+@pytest.mark.parametrize(
+    "note, boundary",
+    [
+        ("09:20繰上出港", "09:50"),
+        ("", "10:10"),
+        ("９：４５ 繰下げ出港予定", "10:15"),
+    ],
+)
+def test_hachijo_uses_return_schedule_but_does_not_invent_arrival_time(note, boundary):
+    now = datetime.fromisoformat(TODAY + "T" + boundary + "+09:00")
+    html = hachijo(returning=True, note=note) + hachijo()
+    before = ops.parse_operations(html, now - timedelta(seconds=1))
+    assert before[HACHIJO].status == "就航予定"
+    assert before[HACHIJO].event == "08:35 入港予定"
+    assert ops.parse_operations(html, now.astimezone(timezone.utc)) == {
+        HACHIJO: ops.Operation("運航済み", NOW.replace(minute=3), "底土港")
+    }
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"port": "八重根港"},
+        {"port": "---"},
+        {"issued": "08:00"},
+        {"issued": "10:01"},
+        {"status": "欠航", "icon": "ng"},
+        {"status": "天候調査中", "icon": "pending"},
+        {"status": "就航", "icon": "attention"},
+        {"origin": "東京発"},
+        {"ship": 2401},
+        {"note": "12/24(木)発便"},
+        {"note": "出港遅延"},
+        {"note": "09:20出港予定 10:30に変更"},
+        {"note": "出港見合わせ"},
+        {"note": "", "clock": "未定"},
+    ],
+)
+def test_hachijo_return_must_be_unambiguous_and_from_same_port(changes):
+    html = hachijo() + hachijo(returning=True, **changes)
+    result = ops.parse_operations(html, NOW.replace(hour=10))
+    assert set(result) == {HACHIJO}
+    assert result[HACHIJO].status == "就航予定"
+
+
+def test_hachijo_pairing_is_limited_to_today_and_preserves_direct_evidence():
+    now = NOW.replace(hour=10)
+    back = hachijo(returning=True)
+    assert not ops.parse_operations(back, now)
+    assert not ops.parse_operations(back + hachijo(), now + timedelta(days=1))
+    assert ops.parse_operations(hachijo() + back * 2, now)[HACHIJO].status == "就航予定"
+    assert ops.parse_operations(hachijo() * 2 + back, now) == {}
+    tonight = hachijo(origin="東京発(今晩)発", note="")
+    assert (
+        ops.parse_operations(tonight + back, now)[TOMORROW, "hachijo", "am"].status
+        == "就航予定"
+    )
+    cancelled = hachijo(status="欠航", icon="ng")
+    assert ops.parse_operations(cancelled + back, now)[HACHIJO].status == "欠航済み"
+    actual = hachijo(note="08:39入港済")
+    assert ops.parse_operations(actual + back, now)[HACHIJO].event == "08:39 入港"
+
+
+def test_hachijo_yaene_result_does_not_override_cancellation():
+    from flight_forecast.ferry import _with_operations
+    from flight_forecast.ferry_odpt import CANCELLED, Notice, Report
+
+    html = hachijo(port="八重根港") + hachijo(returning=True, port="八重根港")
+    now = NOW.replace(hour=10)
+    result = ops.parse_operations(html, now)
+    assert result[HACHIJO].status == "運航済み"
+    assert result[HACHIJO].port == "八重根港"
+    report = Report(notices={TODAY: Notice(CANCELLED, now, int(now.timestamp()) + 60)})
+    assert _with_operations(report, result, now) == report

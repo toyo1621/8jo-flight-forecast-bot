@@ -95,6 +95,26 @@ class _Board(HTMLParser):
             self.title = self.caption = ""
 
 
+def _hachijo_return_elapsed(clock, note, now):
+    """Use the local departure, including a revised time in the remarks."""
+    note = _DEPARTURE.sub("", note).strip()
+    if note and note not in ("---", "定刻", "定刻出港"):
+        revised = re.fullmatch(
+            _CLOCK + r"\s*(?:繰[上下]げ?|変更|に)?\s*出[港航](?:予定|済み?)?[。]?",
+            note,
+        )
+        if not revised:
+            # Unknown delay, multiple times or another port's arrival.
+            return False
+        clock = ":".join(revised.groups())
+    match = re.fullmatch(_CLOCK, clock)
+    if not match:
+        return False
+    hour, minute = map(int, match.groups())
+    departure = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return now >= departure + timedelta(minutes=30)
+
+
 def _resolve(row, now):
     section, title, caption, cells, icon = row
     island, name, scheduled, ports = _ISLANDS[section]
@@ -120,10 +140,9 @@ def _resolve(row, now):
         departure = arrival - timedelta(days=1)
     elif (
         title == name + "発"
-        and island != "hachijo"
         and origin == "東京行"
         and re.fullmatch(r"大型客船\s*2400便.*", vessel)
-        and re.fullmatch(r"1[1-5]:[0-5]\d", clock)
+        and (island == "hachijo" or re.fullmatch(r"1[1-5]:[0-5]\d", clock))
     ):
         leg, scheduled, departure = "pm", clock, arrival
     else:
@@ -132,6 +151,17 @@ def _resolve(row, now):
         if (int(m), int(d)) != (departure.month, departure.day):
             return None
     key = (arrival.isoformat(), island, leg)
+    if island == "hachijo" and leg == "pm":
+        # Internal evidence only. Never publish the return as an island arrival.
+        if (
+            status == "就航"
+            and icon == "icon--ok"
+            and port in ports
+            and now - issued <= _MAX_AGE
+            and _hachijo_return_elapsed(clock, note, now)
+        ):
+            return key, Operation("就航予定", issued, port)
+        return key, None
     if status == "---" and icon == "icon-----" and now - issued <= _MAX_AGE:
         message = note or port
         update = re.fullmatch(
@@ -167,8 +197,7 @@ def _resolve(row, now):
             if "20:00" <= stamp <= issued.strftime("%H:%M"):
                 return key, Operation("出港済み", issued, event="竹芝 " + stamp)
     event = ""
-    # 就航 also appears before docking. Only an explicit actual call time
-    # at this island can establish completion, even after the scheduled time.
+    # 就航 also appears before docking. Never use a planned time as an actual.
     # Require a leading local event. Later times may refer to Tokyo or
     # another stop, particularly for vessels turning back early.
     m = re.match(
@@ -216,16 +245,31 @@ def _resolve(row, now):
 
 
 def parse_operations(html, now):
+    now = now.astimezone(JST)
     parser = _Board()
     parser.feed(html)
     parser.close()
     found = {}
     for row in parser.rows:
-        outcome = _resolve(row, now.astimezone(JST))
+        outcome = _resolve(row, now)
         if outcome is not None:
             key, value = outcome
             # Avoid choosing a result from ambiguous duplicate sailings.
             found[key] = None if key in found else value
+    today = now.date().isoformat()
+    outbound = (today, "hachijo", "am")
+    arrival = found.get(outbound)
+    returning = found.pop((today, "hachijo", "pm"), None)
+    if (
+        arrival
+        and arrival.status == "就航予定"
+        and returning
+        and returning.port == arrival.port
+    ):
+        # Do not promote the inbound ETA to a recorded arrival time.
+        found[outbound] = Operation(
+            "運航済み", max(arrival.issued, returning.issued), arrival.port
+        )
     return {k: v for k, v in found.items() if v}
 
 
