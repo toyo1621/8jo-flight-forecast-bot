@@ -8,7 +8,7 @@
 
 {% macro status(item, fallback="") -%}
   {% if item %}
-  <span class="call-state{% if item.status == '運航済み' %} arrived{% elif item.status in ('欠航済み','欠航発表済み') %} cancelled{% elif item.status in ('条件付き運航','天候調査中') %} uncertain{% endif %}" data-odpt-until="{{ item.until }}" title="東海汽船 {{ item.issued.strftime('%m/%d %H:%M') }} 発表">
+  <span class="call-state{% if item.status == '運航済み' %} arrived{% elif item.status in ('欠航済み','欠航発表済み') %} cancelled{% elif item.status in ('条件付き運航','天候調査中') %} uncertain{% endif %}" data-odpt-until="{{ item.until }}" title="東海汽船 {{ item.issued.strftime('%m/%d %H:%M') }} 発表{% if item.status == '運航済み' and not item.event %}の往復の就航情報から当サイトが判定{% endif %}">
     <strong>{{ "就航発表" if item.status == "就航予定" else item.status }}</strong>
     {% if item.port or item.event %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% endif %}</small>{% endif %}
   </span>
