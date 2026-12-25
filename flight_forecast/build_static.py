@@ -24,6 +24,7 @@ from flight_forecast.bigquery_storage import (
 from flight_forecast.domains import FERRY, FERRY_URL, LEGACY, SITE_URL
 from flight_forecast.ferry import render_ferry
 from flight_forecast.ferry_departures import CACHE as FERRY_CACHE
+from flight_forecast.ferry_operations import load_operations
 from flight_forecast.forecast_archive import build_archive_days, public_archive_days
 from flight_forecast.forecast_cache import format_forecast_timestamp
 from flight_forecast.prediction_provenance import (
@@ -642,6 +643,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             FERRY_URL,
             breadcrumbs=breadcrumb_schema(("トップ", SITE_URL), ("三御八航路 運航の目安", None)),
             cache=FERRY_CACHE if live_build else None,
+            operations=load_operations(ferry_time) if live_build else None,
             odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
         )
         ferry_redirect = render_template(

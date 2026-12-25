@@ -31,6 +31,8 @@ class Notice:
     status: str
     issued: datetime
     until: int
+    port: str = ""
+    event: str = ""
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class Report:
     issued: datetime | None = None
     partial: bool = False
     calls: dict[tuple[str, str, str], Notice] = field(default_factory=dict)
+    times: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class Sailing:
     route: dict
     direction: str
     start: str = "22:30:00"
+    local_time: str = ""
 
     def matches(self, selector):
         # A selector's fields are conjunctive. Never take the date from one
@@ -145,6 +149,7 @@ def _calls(times, stops, trips, routes):
                     routes[trip["route_id"]],
                     trip.get("direction_id", ""),
                     path[0]["departure_time"],
+                    f"{int(clock.split(':')[0]) % 24:02d}:{clock.split(':')[1]}",
                 ),
             )
 
@@ -378,7 +383,14 @@ def load_report(key: str, now: datetime) -> Report:
             len(schedule),
             len(resolved),
         )
-        return Report(notices, issued, partial, calls)
+        times = {
+            ((date.fromisoformat(service) + timedelta(days=int(leg == "am"))).isoformat(), slug, leg):
+                sailing.local_time
+            for service, stops in schedule.items()
+            for (slug, leg), sailing in stops.items()
+            if sailing.local_time
+        }
+        return Report(notices, issued, partial, calls, times)
     except Exception:  # noqa: BLE001 - optional data must never halt publication
         # Do not include URLs, credentials or the response body in public logs.
         LOG.warning("東海汽船の運航情報を取得・照合できませんでした。")

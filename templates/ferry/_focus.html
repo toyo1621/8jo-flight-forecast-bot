@@ -1,0 +1,20 @@
+{# Calls are keyed by local arrival day, not Tokyo's departure date. #}
+{% macro sailing(d, today=false) -%}
+  <span class="sailing-line">
+    {% if today %}前夜{% else %}<span data-tonight="{{ d.arr }}">今夜</span>{% endif %}
+    竹芝 22:30発（定刻）
+  </span>
+{%- endmacro %}
+
+{% macro status(item, fallback="") -%}
+  {% if item %}
+  <span class="call-state{% if item.status == '運航済み' %} arrived{% elif item.status in ('欠航済み','欠航発表済み') %} cancelled{% elif item.status in ('条件付き運航','天候調査中') %} uncertain{% endif %}" data-odpt-until="{{ item.until }}" title="東海汽船 {{ item.issued.strftime('%m/%d %H:%M') }} 発表">
+    <strong>{{ "就航発表" if item.status == "就航予定" else item.status }}</strong>
+    {% if item.port or item.event %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% endif %}</small>{% endif %}
+  </span>
+  {% elif fallback %}<span class="call-state"><strong>{{ fallback }}</strong></span>{% endif %}
+{%- endmacro %}
+
+{% macro metric(name, value, unit, decimals=2) -%}
+  <span><small>{{ name }}</small><b>{% if value is number %}{{ ("%." ~ decimals ~ "f")|format(value) }} <small>{{ unit }}</small>{% else %}—{% endif %}</b></span>
+{%- endmacro %}

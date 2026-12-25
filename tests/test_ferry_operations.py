@@ -1,0 +1,266 @@
+"""Synthetic, dated operating reports. No live traffic."""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+
+from flight_forecast import ferry_operations as ops
+from flight_forecast.app_config import JST
+
+NOW = datetime(2026, 12, 25, 9, tzinfo=JST)
+TODAY = "2026-12-25"
+TOMORROW = "2026-12-26"
+KEY = TODAY, "miyake", "am"
+
+
+def board(
+    *,
+    island="Miyakejima",
+    title="三宅島行き",
+    port="伊ヶ谷港",
+    note="04:49入港 05:05出港済 12/24(木)発便",
+    origin="東京発（昨晩）発",
+    clock="22:30",
+    ship=3400,
+    icon="ok",
+    status="就航",
+    issued="8:48",
+):
+    return f"""<div id="{island}" class="scheduleIsland__section accordion">
+    <h3 class="title">{title}</h3><div class="caption">2026年12月25日（金）{issued} 現在 運航状況</div>
+    <table class="stable"><tr><th>出航時刻</th></tr>
+    <tr><td>{clock}</td><td>{origin}</td><td>大型客船 {ship}便橘丸</td><td>{port}</td>
+    <td class="status"><i class="icon icon--{icon}"></i><span>{status}</span></td>
+    <td>{note}</td></tr></table></div>"""
+
+
+def test_distinguish_service_day_and_port_from_date_of_call():
+    html = (
+        board()
+        + board(
+            island="Mikurashima",
+            title="御蔵島行き",
+            port="御蔵島港",
+            status="欠航",
+            icon="ng",
+            note="12/24(木)発便 接岸できない場合があります。",
+        )
+        + board(
+            island="Hachijojima",
+            title="八丈島行き",
+            port="底土港",
+            status="",
+            icon="attention",
+            note="08:35入港予定 海上の状況を確認",
+        )
+        + board(
+            origin="東京発（今晩）発",
+            status="天候調査中",
+            icon="review",
+            note="最終決定17：00",
+            port="---",
+        )
+        + board(
+            title="三宅島発",
+            origin="東京行",
+            clock="13:45",
+            ship=2400,
+            icon="ng",
+            status="欠航",
+            note="",
+        )
+    )
+    issued = NOW - timedelta(minutes=12)
+    assert ops.parse_operations(html, NOW.astimezone(timezone.utc)) == {
+        KEY: ops.Operation("運航済み", issued, "伊ヶ谷港", "04:49 入港"),
+        (TODAY, "mikura", "am"): ops.Operation("欠航済み", issued, "御蔵島港"),
+        (TODAY, "hachijo", "am"): ops.Operation(
+            "条件付き運航", issued, "底土港", "08:35 入港予定"
+        ),
+        (TOMORROW, "miyake", "am"): ops.Operation(
+            "天候調査中", issued, event="最終決定 17:00"
+        ),
+        (TODAY, "miyake", "pm"): ops.Operation("欠航発表済み", issued, "伊ヶ谷港"),
+    }
+
+
+def test_final_reports_last_for_that_day_only():
+    html = board() + board(origin="東京発（今晩）発", note="", icon="ng", status="欠航")
+    result = ops.parse_operations(html, NOW.replace(hour=23))
+    assert result[KEY].status == "運航済み"
+    assert result[TOMORROW, "miyake", "am"].status == "欠航発表済み"
+    assert not ops.parse_operations(html, NOW + timedelta(days=1))
+    assert not ops.parse_operations(board(note=""), NOW + timedelta(hours=2))
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "",
+        "04:50入港予定",
+        "04:50入港 予定",
+        "04:50入港見込み",
+        "東京港 05:00入港済",
+        "09:20入港済",
+        "04:50出港済",
+    ],
+)
+def test_plans_and_passed_times_do_not_prove_arrival(note):
+    assert ops.parse_operations(board(note=note), NOW)[KEY].status == "就航予定"
+
+
+def test_only_whitelisted_facts_are_exposed():
+    row = ops.parse_operations(board(port="他の港", note="04:50入港済 その他"), NOW)[
+        KEY
+    ]
+    assert row.port == row.event == ""
+    assert row.status == "就航予定"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"clock": "22:00"},
+        {"ship": 2400},
+        {"title": "八丈島行き"},
+        {"note": "12/23(水)発便"},
+        {"issued": "9:01"},
+        {"origin": "東京発"},
+        {"icon": "ok", "status": "欠航"},
+    ],
+)
+def test_other_sailings_and_conflicting_records_are_not_matched(kwargs):
+    assert not ops.parse_operations(board(**kwargs), NOW)
+    assert not ops.parse_operations(
+        board() + board(status="欠航", icon="ng", note=""), NOW
+    )
+
+
+def test_return_call_and_terminal_arrival():
+    html = board(
+        title="御蔵島発",
+        island="Mikurashima",
+        port="御蔵島港",
+        issued="14:10",
+        clock="12:40",
+        origin="東京行",
+        ship=2400,
+        note="12:41出港済",
+    ) + board(
+        title="八丈島行き",
+        island="Hachijojima",
+        port="八重根港",
+        note="12/24(木)発便　08:45入港",
+    )
+    result = ops.parse_operations(html, NOW.replace(hour=15))
+    assert result[TODAY, "mikura", "pm"].event == "12:41 出港"
+    assert result[TODAY, "hachijo", "am"].event == "08:45 入港"
+
+
+def test_network_is_bounded_and_optional():
+    with patch.object(ops.requests, "get") as get:
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {}
+        response.iter_content.return_value = [board().encode()]
+        assert ops.load_operations(NOW)[KEY].status == "運航済み"
+        get.assert_called_once()
+        assert not get.call_args.kwargs["allow_redirects"]
+        response.iter_content.return_value = [board().encode(), b"x" * 1_000_000]
+        assert not ops.load_operations(NOW)
+        response.status_code = 302
+        assert not ops.load_operations(NOW)
+        get.side_effect = TimeoutError
+        assert not ops.load_operations(NOW)
+
+
+def test_next_operator_announcement_is_not_an_arrival():
+    html = board(origin="東京発（今晩）発", note="9:30頃更新", status="---", icon="---")
+    result = ops.parse_operations(html, NOW)[TOMORROW, "miyake", "am"]
+    assert (result.status, result.event) == ("発表待ち", "09:30頃更新")
+    assert not ops.parse_operations(html, NOW.replace(minute=31))
+
+
+def test_results_are_local_and_the_saved_score_is_independent(tmp_path):
+    from flight_forecast.ferry import render_ferry
+    from flight_forecast.ferry_departures import save_departure
+    from flight_forecast.web_app import app
+    from ops.ferry_analysis.records import published
+    from tests.test_ferry import weather
+
+    cache = tmp_path / "departures.json"
+    yesterday = NOW - timedelta(days=1)
+    save_departure(yesterday, {}, weather(yesterday.date())[0], cache)
+    rows = {
+        KEY: ops.Operation("運航済み", NOW, "伊ヶ谷港", "04:49 入港"),
+        (TODAY, "mikura", "am"): ops.Operation("欠航済み", NOW),
+        (TODAY, "hachijo", "am"): ops.Operation(
+            "運航済み", NOW, "底土港", "08:51 入港"
+        ),
+        (TOMORROW, "miyake", "am"): ops.Operation("欠航発表済み", NOW),
+        (TOMORROW, "hachijo", "am"): ops.Operation("天候調査中", NOW),
+    }
+    with (
+        app.app_context(),
+        patch(
+            "flight_forecast.ferry.fetch_ferry_weather",
+            return_value=weather(NOW.date()),
+        ),
+    ):
+        baseline = render_ferry(NOW, "/", cache=cache)
+        html = render_ferry(NOW, "/", cache=cache, operations=rows)
+    assert published(html) == published(baseline)
+    hachijo = html.split('id="arrival-notice"')[1].split("</summary>")[0]
+    assert "運航済み" in hachijo and "08:51 入港" in hachijo and "出港前" in hachijo
+    today = html.split('data-overview-today="2026-12-25"')[1].split("</tr>")[0]
+    assert today.count("運航済み") == 2
+    assert today.count("欠航済み") == 1
+    assert today.count("出港未確認") == 2
+    assert today.count('class="call-score') == 4
+    tomorrow = html.split('data-overview-date="2026-12-26"')[1].split("</tr>")[0]
+    assert "今夜" in tomorrow and "22:30" in tomorrow
+    assert tomorrow.count("天候調査中") == 1 and tomorrow.count("欠航発表済み") == 1
+    assert tomorrow.count('class="call-score') == 4
+
+
+def test_odpt_cancellation_is_not_overridden_and_wrong_dates_are_ignored():
+    from flight_forecast.ferry import _with_operations
+    from flight_forecast.ferry_odpt import CANCELLED, Notice, Report
+
+    current = Report(calls={KEY: Notice(CANCELLED, NOW, int(NOW.timestamp()) + 60)})
+    operations = {
+        KEY: ops.Operation("就航予定", NOW),
+        (TOMORROW, "mikura", "am"): ops.Operation("運航済み", NOW),
+        (TOMORROW, "hachijo", "am"): ops.Operation(
+            "欠航発表済み", NOW - timedelta(hours=2)
+        ),
+    }
+    assert _with_operations(current, operations, NOW) == current
+
+
+def test_tonight_departure_is_distinct_from_arrival():
+    for note, expected in [
+        ("竹芝港を 22:32 出港済み", "出港済み"),
+        ("竹芝 22:30 出港予定", "就航予定"),
+        ("東京港 23:15出港済", "就航予定"),
+        ("22:30出港済", "就航予定"),
+    ]:
+        html = board(origin="東京発（今晩）発", note=note, issued="22:48")
+        results = ops.parse_operations(html, NOW.replace(hour=23))
+        assert results[TOMORROW, "miyake", "am"].status == expected
+        assert KEY not in results
+
+
+def test_tonight_decision_time_is_shown_only_before_it_is_due():
+    html = board(
+        origin="東京発（今晩）発",
+        note="※最終決定17：00の運航状況をご確認ください",
+        status="天候調査中",
+        icon="pending",
+        issued="16:40",
+    )
+    key = TOMORROW, "miyake", "am"
+    before = ops.parse_operations(html, NOW.replace(hour=16, minute=50))[key]
+    assert before.status == "天候調査中" and before.event == "最終決定 17:00"
+    assert not ops.parse_operations(html, NOW.replace(hour=17))[key].event

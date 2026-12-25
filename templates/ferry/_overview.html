@@ -1,38 +1,84 @@
+{% import "ferry/_focus.html" as focus with context %}
 {# All dates share the same validated trip order as the three island boards. #}
 {% from "ferry/_islands.html" import score %}
 {% macro value(c) -%}
   {% if c.score is none and not c.notice %}<span class="overview-hold">保留</span>
   {% else %}{{ score(c) }}{% endif %}
 {%- endmacro %}
-{% macro arrival(d) -%}
+{% macro arrival(d, show_review=true) -%}
   {% if d.official %}<span class="overview-state"{{ forecast.expiry(d) }}>{{ d.state }}</span>
   {% elif d.score is defined and d.score is not none %}
     <strong class="call-score{% if d.low %} caution{% endif %}"><span class="week-symbol">{{ d.symbol }}</span>{{ d.score_label }}</strong>
   {% else %}<span class="overview-hold">{{ d.state if d.lead is defined else "—" }}</span>{% endif %}
-  {% if d.review %}<span class="overview-state ferry-review"{{ forecast.expiry(d) }}>天候調査中</span>{% endif %}
+  {% if d.review and show_review %}<span class="overview-state ferry-review"{{ forecast.expiry(d) }}>天候調査中</span>{% endif %}
 {%- endmacro %}
-{% macro row(d, saved=false) %}
+{% macro feature(d, saved=false) %}
 <tr {% if saved %}data-overview-today="{{ d.arr }}"{% else %}data-overview-date="{{ d.arr }}"{% endif %}>
-  <th scope="row"><time datetime="{{ d.arr }}">{{ d.arrival[:5] }}<small>{{ d.arrival[5:] }}</small></time>
-    {% if saved %}<span class="overview-tag">今日</span>{% elif d.lead < 3 %}<span class="overview-tag" data-relative="{{ d.arr }}">{{ d.relative }}</span>{% endif %}
+  <th scope="row" class="call-heading">
+    <span>{% if saved %}<b>本日着</b>{% else %}<b data-relative="{{ d.arr }}" data-arrival-label>明日着</b>{% endif %} <time datetime="{{ d.arr }}">{{ d.arrival }}</time></span>
+    {{ focus.sailing(d, saved) }}
   </th>
   {% for island in islands %}
-  {% set day = island.saved if saved else island.days[d.lead] %}
-  <td colspan="2">
-    {% if day %}
-      {% if not saved %}<button type="button" class="overview-pair" data-overview-show="{{ d.lead }}" data-target="{{ island.slug }}" aria-haspopup="dialog" aria-controls="ferry-dialog">
-      {% else %}<span class="overview-pair">{% endif %}
-        {% for c in day.calls %}
-        <span><span class="visually-hidden">{{ island.name }} {{ "朝" if loop.first else "昼" }}の目安</span>{{ value(c) }}</span>
-        {% endfor %}
-      {% if not saved %}</button>{% else %}</span>{% endif %}
-    {% else %}—{% endif %}
+  {% set day = island.today if saved else island.days[0] %}
+  <td>
+    {% if not saved %}<button type="button" data-overview-show="0" data-target="{{ island.slug }}" aria-haspopup="dialog" aria-controls="ferry-dialog">{% endif %}
+    <strong class="call-name">{{ island.name }}</strong>
+    <span class="overview-pair">
+    {% for c in day.calls %}
+      <span class="overview-leg">
+        <small>{{ "朝" if loop.first else "昼" }}{% if c.clock %} {{ c.clock }}{{ "着" if loop.first else "発" }}{% endif %}</small>
+        {% if saved %}
+          {{ focus.status(c.notice, "入港未確認" if loop.first else "出港未確認") }}
+          {% if not c.cancelled and c.score is number %}{{ score(c,false) }}{% endif %}
+        {% else %}
+          {% if not c.cancelled %}{{ focus.status(c.notice, "未確認" if loop.first else "予測のみ") }}{% endif %}
+          {{ score(c,false) if c.score is number or c.cancelled else "保留" }}
+          <small>{{ "%.2f m"|format(c.wave) if c.wave is number else "—" }}</small>
+        {% endif %}
+      </span>
+    {% endfor %}
+    </span>
+    {% if not saved %}</button>{% endif %}
   </td>
   {% endfor %}
   <td>
-    {% if saved %}{{ arrival(d) }}{% else %}
+    {% if not saved %}<button type="button" data-overview-show="0" data-target="hachijo" aria-haspopup="dialog" aria-controls="ferry-dialog">{% endif %}
+    <strong class="call-name">八丈島</strong>
+    <span class="overview-leg">
+      <small>朝 08:55着</small>
+      {% if saved %}
+        {{ focus.status(d.notice, d.state if d.official else "入港未確認") }}
+        {% if d.score is number %}<strong class="call-score{% if d.low %} caution{% endif %}"><span class="week-symbol">{{ d.symbol }}</span>{{ d.score_label }}</strong>{% endif %}
+      {% else %}
+        {% if not d.official %}{{ focus.status(d.notice,"未確認") }}{% endif %}
+        {{ arrival(d,false) }}
+        <small>{{ "%.2f m"|format(d.h9w) if d.route else "—" }}</small>
+      {% endif %}
+    </span>
+    {% if not saved %}</button>{% endif %}
+  </td>
+  <td class="overview-note">
+    {% if saved %}{% if d.saved_at %}数値は出港前 {{ d.saved_at }} の予報{% elif islands[0].saved or islands[1].saved %}数値は出港前の予報{% else %}朝は東京から、昼は東京へ{% endif %}
+    {% else %}参考スコア / 100 ・ 波高　<span>島を押して詳細を見る ›</span>{% endif %}
+  </td>
+</tr>
+{% endmacro %}
+{% macro row(d) %}
+<tr data-overview-date="{{ d.arr }}">
+  <th scope="row"><time datetime="{{ d.arr }}">{{ d.arrival[:5] }}<small>{{ d.arrival[5:] }}</small></time>
+    {% if d.lead < 3 %}<span class="overview-tag" data-relative="{{ d.arr }}">{{ d.relative }}</span>{% endif %}
+  </th>
+  {% for island in islands %}
+  <td colspan="2">
+    <button type="button" class="overview-pair" data-overview-show="{{ d.lead }}" data-target="{{ island.slug }}" aria-haspopup="dialog" aria-controls="ferry-dialog">
+      {% for c in island.days[d.lead].calls %}
+      <span><span class="visually-hidden">{{ island.name }} {{ "朝" if loop.first else "昼" }}の目安</span>{{ value(c) }}</span>
+      {% endfor %}
+    </button>
+  </td>
+  {% endfor %}
+  <td>
     <button type="button" data-overview-show="{{ d.lead }}" data-target="hachijo" aria-haspopup="dialog" aria-controls="ferry-dialog"><span class="visually-hidden">八丈島着の目安</span>{{ arrival(d) }}</button>
-    {% endif %}
   </td>
 </tr>
 {% endmacro %}
@@ -44,7 +90,6 @@
     <tr>{% for island in islands %}<th scope="col">朝</th><th scope="col">昼</th>{% endfor %}<th scope="col">到着</th></tr>
   </thead>
   <tbody>
-    {% if not later and (ferry.today.official or ferry.today.saved_at or ferry.today.review or islands[0].saved or islands[1].saved) %}{{ row(ferry.today,saved=true) }}{% endif %}
     {% for d in days %}{{ row(d) }}{% endfor %}
   </tbody>
 </table>
@@ -55,8 +100,11 @@
     <h2>3島の寄港の目安</h2>
     <a class="official-link" href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船の運航状況</a>
   </div>
-  <div class="overview-caption"><strong>5日先まで</strong><span>参考スコア / 100</span></div>
-  {{ table(days[:5]) }}
+  <table class="overview-focus" aria-label="本日着と明日着の運航状況と参考スコア">
+    <tbody>{{ feature(ferry.today,true) }}{{ feature(days[0]) }}</tbody>
+  </table>
+  <div class="overview-caption"><strong>2〜5日先</strong><span>参考スコア / 100</span></div>
+  {{ table(days[1:5]) }}
   <p class="ferry-caption">朝は東京から、昼は東京へ。明日以降の数値を押すと根拠と海況を確認できます。</p>
   <div class="overview-caption"><strong>6〜11日先</strong><span>参考スコア / 100</span></div>
   {{ table(days[5:],later=true) }}

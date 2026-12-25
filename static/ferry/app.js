@@ -169,7 +169,10 @@ function dateLabels(){
   for(const el of root.querySelectorAll('[data-odpt-until]')){
    if(now < Number(el.dataset.odptUntil)*1000)continue
    if(el.matches('.ferry-release, .ferry-review'))el.hidden=true
-   else if(el.matches('.port-cancel'))el.textContent='公式で確認'
+   else if(el.matches('.call-state,.port-cancel,.overview-state')){
+    el.classList.remove('arrived','uncertain','cancelled')
+    el.textContent='公式で確認'
+   }
    else el.textContent='運航状況は公式でご確認ください'
    el.closest('.forecast-tile--cancelled')?.classList.remove('forecast-tile--cancelled')
    el.closest('.ferry-today--cancelled')?.classList.remove('ferry-today--cancelled')
@@ -179,15 +182,17 @@ function dateLabels(){
  all('[data-call-saved]').forEach(el=>el.hidden=el.dataset.callSaved!==today)
  all('[data-overview-today]').forEach(el=>el.hidden=el.dataset.overviewToday!==today)
  all('[data-overview-date]').forEach(el=>el.hidden=el.dataset.overviewDate<today)
- all('[data-call-date]').forEach(el=>el.hidden=el.dataset.callDate<=today)
+ all('[data-call-date]').forEach(el=>el.hidden=el.dataset.callDate<today)
  const notice=$('arrival-notice')
  if(notice)notice.hidden=today!==notice.dataset.arrival
  if(!data)return
  const minutes=(Date.now()-Date.parse(data.fetched_at))/60000
  $('stale').hidden=minutes<=120
+ all('[data-tonight]').forEach(el=>el.hidden=el.dataset.tonight<=today)
  all('[data-relative]').forEach(el=>{
   const diff=Math.round((dateOf(el.dataset.relative)-dateOf(today))/86400000)
-  el.textContent=['今日','明日','明後日','3日後'][diff]||''
+  el.textContent=el.hasAttribute('data-arrival-label')?
+   ['本日着','明日着'][diff]||'':['今日','明日','明後日','3日後'][diff]||''
   el.hidden=!el.textContent
  })
 }

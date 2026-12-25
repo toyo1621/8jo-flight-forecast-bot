@@ -1,3 +1,4 @@
+{% import "ferry/_focus.html" as focus with context %}
 {% from "ferry/_compare.html" import pair %}
 {% import "ferry/_history.html" as hist %}
 {% import "ferry/_marine.html" as marine %}
@@ -10,9 +11,9 @@
   {% if d.review %}<span class="ferry-review sea-badge sea-badge--high"{{ expiry(d) }}>天候調査中</span>{% endif %}
 {%- endmacro %}
 
-{% macro result(d, compact=false) %}
+{% macro result(d, compact=false, show_review=true) %}
   {% if not compact %}
-    <p class="forecast-tile__label{% if d.official %} ferry-release{% endif %}"{{ expiry(d, d.official) }}>{{ d.badge if d.score is none else '運航参考スコア' }} {{ review(d) }}</p>
+    <p class="forecast-tile__label{% if d.official %} ferry-release{% endif %}"{{ expiry(d, d.official) }}>{{ d.badge if d.score is none else '運航参考スコア' }} {% if show_review %}{{ review(d) }}{% endif %}</p>
   {% endif %}
   {% if d.score is not none %}
     {% if compact %}
@@ -83,15 +84,18 @@
 {% macro current_arrival(d) %}
 <div id="arrival-notice" data-arrival="{{ d.arr }}" class="ferry-today{% if d.official %} ferry-today--cancelled{% endif %}">
   {% if d.saved_at %}<details id="ferry-{{ d.arr }}"><summary>{% else %}<div id="ferry-{{ d.arr }}" class="ferry-today-summary">{% endif %}
-    <span><b>今日</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time> 八丈島着 {{ review(d) }}</span>
+    <span class="call-heading"><span><b>本日着</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time></span>{{ focus.sailing(d, true) }}</span>
+    <span class="call-content">
+      <span>八丈島　定刻 08:55 着</span>
+      {{ focus.status(d.notice, d.state if d.official else "入港未確認") }}
+    </span>
     {% if d.saved_at %}
-      <span>{{ result(d,true) }}<small>出港前 {{ d.saved_at }} の予報</small></span>
-      <span class="today-open">根拠</span>
+      <span class="call-record"><small>出港前 {{ d.saved_at }} の予報</small>{{ result(d,true) }}<span class="today-open">根拠</span></span>
     </summary>
     {{ proof(d) }}
     </details>
     {% else %}
-      <strong{% if d.official %} class="ferry-cancel"{{ expiry(d) }}{% endif %}>{{ d.state }}</strong>
+      {% if not d.official and not d.notice %}<small>{{ d.state }}</small>{% endif %}
     </div>
     {% endif %}
 </div>
@@ -105,28 +109,43 @@
   <div class="days">
     <div class="day">
       {{ current_arrival(ferry.today) }}
-      <div class="day-heading">
-        <div class="day-title"><h3>八丈島着 <span class="ferry-ship">大型客船 3400便</span></h3></div>
-        <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
-      </div>
-      <div class="flights">
+      <div class="flights focus-days">
         {% for d in ferry.near %}
-        <article id="ferry-{{ d.arr }}" class="forecast-tile{% if d.official %} forecast-tile--cancelled{% elif d.low %} forecast-tile--low{% endif %}">
+        <article id="ferry-{{ d.arr }}" class="forecast-tile{% if loop.first %} tomorrow-card{% endif %}{% if d.official %} forecast-tile--cancelled{% elif d.low %} forecast-tile--low{% endif %}">
+          {% if loop.first %}
+          <div class="call-heading">
+            <h4><b data-relative="{{ d.arr }}" data-arrival-label>明日着</b> <time datetime="{{ d.arr }}">{{ d.arrival }}</time></h4>
+            {{ focus.sailing(d) }}
+          </div>
+          <div class="call-content">
+            <span>八丈島　定刻 08:55 着</span>
+            {% if not d.official %}{{ focus.status(d.notice, "運航情報は未確認") }}{% endif %}
+          </div>
+          {% else %}
           <div class="forecast-tile__identity">
             <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ d.relative }}</span><time datetime="{{ d.arr }}">{{ d.day }}（{{ d.weekday }}）</time></h4>
             <p>8:55 <span>着</span></p>
             <small>前夜 {{ d.dep[5:]|replace("-", "/") }} 竹芝発</small>
           </div>
+          {% endif %}
           <div class="forecast-tile__result">
-            {{ result(d) }}
+            {{ result(d, show_review=not loop.first) }}
             {% if d.score is not none %}{{ pair(d.comparison.get("9") if d.comparison else none) }}{% endif %}
-            {% if d.route %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
+            {% if d.route and not loop.first %}<ul class="forecast-tile__models"><li>八丈島 {{ "%.2f"|format(d.h9w) }} m</li><li>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</li></ul>{% endif %}
           </div>
+          {% if loop.first and d.route %}
+          <div class="call-metrics" aria-label="八丈島沖9時の予報">
+            {{ focus.metric("波高",d.h9w,"m") }}
+            {{ focus.metric("波周期",d.hachijo_s,"秒",1) }}
+            {{ focus.metric("最大瞬間風速",d.route[4].gust,"m/s",1) }}
+            {{ focus.metric("海面気圧",d.hachijo_msl_hpa,"hPa",1) }}
+          </div>
+          {% endif %}
           {% if d.yaene %}
           <span class="sea-badge sea-badge--high yaene-badge" data-yaene-arrival="{{ d.arr }}">八重根港入港の可能性あり</span>
           {% endif %}
           <div class="forecast-tile__footer">
-            <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{% if d.official %}<span class="ferry-release"{{ expiry(d) }}>{{ d.short }}</span>{% else %}{{ d.short }}{% endif %} {% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
+            <p{% if d.official or d.low or d.extrapolate %} class="forecast-tile__warning"{% endif %}>{% if d.official %}<span class="ferry-release"{{ expiry(d) }}>{{ d.short }}</span>{% else %}{{ d.short }}{% endif %} {% if loop.first and d.route %}<span>9地点最大 {{ "%.2f"|format(d.sea.max) }} m</span>{% endif %}{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</p>
             <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-show="{{ d.lead }}" aria-label="{{ d.day }} 八丈島着の根拠と詳細">根拠・詳細</button>
           </div>
           <noscript><details class="ferry-nojs"><summary>根拠・詳細</summary>{{ proof(d) }}</details></noscript>
@@ -134,6 +153,7 @@
         </article>
         {% endfor %}
       </div>
+      <a class="day-share-link sailing-timetable" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">大型客船 3400便の時刻表</a>
     </div>
   </div>
   {{ marine.rules(ferry) }}

@@ -27,6 +27,7 @@ def stub_detailed_history():
     ]
     with (
         patch("flight_forecast.ferry.fetch_ferry_weather", side_effect=TimeoutError),
+        patch("flight_forecast.build_static.load_operations", return_value={}),
         patch("flight_forecast.build_static.fetch_detailed_history", return_value=history),
         patch("flight_forecast.build_static.fetch_visibility_history", return_value=visibility_history),
     ):

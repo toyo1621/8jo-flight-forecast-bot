@@ -23,7 +23,14 @@ from flight_forecast.ferry_model import (
     gust_adjustment,
     score_trip,
 )
-from flight_forecast.ferry_odpt import CANCELLED, DISPLAY_LIMIT, REVIEW, load_report
+from flight_forecast.ferry_odpt import (
+    CANCELLED,
+    DISPLAY_LIMIT,
+    REVIEW,
+    Notice,
+    Report,
+    load_report,
+)
 from flight_forecast.ferry_weather import fetch_ferry_weather
 from flight_forecast.score_limits import bounded_score, score_cap, score_floor
 
@@ -61,6 +68,43 @@ FEATURES = {
 }
 
 
+def _with_operations(report, operations, now):
+    """Merge only matching island calls. A plan cannot lift a cancellation."""
+    notices = report.notices.copy()
+    calls = report.calls.copy()
+    today = now.date()
+    tomorrow = today + timedelta(days=1)
+    for (day, island, leg), op in operations.items():
+        final = op.status in ("運航済み", "欠航済み")
+        if day not in (today.isoformat(), tomorrow.isoformat()):
+            continue
+        if day != today.isoformat() and (final or leg != "am"):
+            continue
+        if island not in ("miyake", "mikura", "hachijo") or leg not in ("am", "pm"):
+            continue
+        if island == "hachijo" and (leg != "am" or day in CANCELLATIONS):
+            continue
+        if final:
+            until = int(datetime.combine(tomorrow, datetime.min.time(), JST).timestamp())
+        else:
+            until = int(op.issued.timestamp()) + DISPLAY_LIMIT
+        if until <= now.timestamp() or op.issued > now:
+            continue
+        target = notices if island == "hachijo" else calls
+        key = day if island == "hachijo" else (day, island, leg)
+        existing = target.get(key)
+        if existing:
+            if existing.status == op.status == REVIEW and op.event:
+                until = min(existing.until, until)
+            elif (
+                (existing.status == CANCELLED and op.status != "欠航済み")
+                or (existing.status == REVIEW and not final and op.status != CANCELLED)
+            ):
+                continue
+        target[key] = Notice(op.status, op.issued, until, op.port, op.event)
+    return Report(notices, report.issued, report.partial, calls, report.times)
+
+
 def _notice(arrival, now, notices):
     manual = CANCELLATIONS.get(arrival)
     if manual and manual[1] <= now:
@@ -75,19 +119,20 @@ def _notice(arrival, now, notices):
     if not alert:
         return {}
     info = {
+        "notice": alert,
         "confirmed": alert.issued.strftime("%m/%d %H:%M"),
         "odpt_until": alert.until,
     }
     if alert.status == REVIEW:
         return {**info, "review": True}
-    if alert.status == CANCELLED:
+    if alert.status in (CANCELLED, "欠航済み"):
         return {
             **info,
-            "official": CANCELLED,
+            "official": alert.status,
             "short": "八丈島行き欠航",
             "reason": "東海汽船の運航情報で八丈島行きの欠航を確認したため、参考スコアは表示しません。",
         }
-    return {}
+    return info
 
 
 def _display_parts(row, score, days):
@@ -112,7 +157,7 @@ def _decision(row, notice):
     if notice.get("official"):
         return {
             "score": None,
-            "state": CANCELLED,
+            "state": notice["official"],
             "badge": "東海汽船の公式発表",
         }
     if not row["route"]:
@@ -235,7 +280,7 @@ def _today(now, records, notices):
     }
     notice = _notice(day.isoformat(), now, notices)
     if notice.get("official"):
-        return {**result, **notice, "state": CANCELLED}
+        return {**result, **notice, "state": notice["official"]}
     record = records.get(day)
     if record:
         try:
@@ -310,11 +355,27 @@ def _attach_comparisons(trip, now):
     trip["comparison"] = pairs
 
 
-def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
+def _decorate_islands(islands, report, now):
+    for island in islands:
+        island["today"] = island["saved"] or {
+            "arr": now.date().isoformat(),
+            "calls": [{"score": None}, {"score": None}],
+        }
+        for day in [island["today"], *island["days"]]:
+            for leg, call in zip(("am", "pm"), day["calls"], strict=True):
+                key = (day["arr"], island["slug"], leg)
+                call["clock"] = report.times.get(key)
+                notice = report.calls.get(key)
+                if notice:
+                    call["notice"] = notice
+                    call["cancelled"] = notice.status in (CANCELLED, "欠航済み")
+
+
+def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, operations=None):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
     records = load_departures(now, cache)
-    report = load_report(odpt_key, now)
+    report = _with_operations(load_report(odpt_key, now), operations or {}, now)
     context = {
         "page_url": page_url,
         "breadcrumbs": breadcrumbs,
@@ -322,7 +383,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         "odpt_until": report.issued and int(report.issued.timestamp()) + DISPLAY_LIMIT,
         "odpt_partial": report.partial,
         "port_notices": report.calls,
-        "today_iso": now.date().isoformat(),
+        "schedule_checked": max((op.issued for op in (operations or {}).values()), default=None),
         "updated_at": now.strftime("%Y/%m/%d %H:%M"),
         "horizon": HORIZON,
         "official_url": OFFICIAL,
@@ -340,15 +401,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
         )
         try:
             islands = island_boards(weather, records.get(now.date()))
-            for island in islands:
-                for day in [island["saved"], *island["days"]]:
-                    if not day:
-                        continue
-                    for leg, call in zip(("am", "pm"), day["calls"], strict=True):
-                        notice = report.calls.get((day["arr"], island["slug"], leg))
-                        if notice:
-                            call["notice"] = notice
-                            call["cancelled"] = notice.status == CANCELLED
+            _decorate_islands(islands, report, now)
         except (KeyError, OSError, ValueError, TypeError, ArithmeticError):
             logging.getLogger(__name__).exception("途中島の試算を保留します。")
             islands = []
@@ -374,7 +427,7 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None):
             item = _notice(arrival.isoformat(), now, report.notices)
             if not item:
                 continue
-            status = item.get("official", REVIEW)
+            status = item["notice"].status if "notice" in item else item["official"]
             line = f"{arrival:%m/%d} 八丈島着は{status}"
             if item.get("odpt_until"):
                 notices.append({"text": line, "odpt_until": item["odpt_until"]})
