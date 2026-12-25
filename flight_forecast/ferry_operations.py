@@ -1,0 +1,257 @@
+"""Read dated call outcomes from Tokai Kisen's public operating-status board."""
+
+import logging
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from html.parser import HTMLParser
+
+import requests
+
+from flight_forecast.app_config import JST
+
+URL = "https://www.tokaikisen.co.jp/schedule/"
+_MAX_BYTES = 1_000_000
+_MAX_AGE = timedelta(minutes=75)
+_ISLANDS = {
+    "Miyakejima": (
+        "miyake",
+        "三宅島",
+        "05:00",
+        ("三池港", "伊ヶ谷港", "錆ヶ浜港", "錆ヶ浜(阿古)港", "阿古港"),
+    ),
+    "Mikurashima": ("mikura", "御蔵島", "06:00", ("御蔵島港",)),
+    "Hachijojima": ("hachijo", "八丈島", "08:55", ("底土港", "八重根港")),
+}
+_CLOCK = r"([01]?\d|2[0-3]):([0-5]\d)"
+_DEPARTURE = re.compile(r"(\d{1,2})/(\d{1,2})(?:\(.\))?発便")
+
+
+@dataclass(frozen=True)
+class Operation:
+    status: str
+    issued: datetime
+    port: str = ""
+    event: str = ""
+
+
+class _Board(HTMLParser):
+    """Collect only the six fields in a named island's status table."""
+
+    def __init__(self):
+        super().__init__()
+        self.island = self.title = self.caption = self.field = ""
+        self.table = False
+        self.rows = []
+
+    def handle_starttag(self, tag, attrs):
+        attr = dict(attrs)
+        classes = (attr.get("class") or "").split()
+        if tag == "div" and "scheduleIsland__section" in classes:
+            self.island = attr.get("id")
+            self.title = self.caption = ""
+        if self.island not in _ISLANDS:
+            return
+        if tag == "h3":
+            self.title = self.caption = ""
+            self.field = tag
+        elif tag == "div" and "caption" in classes:
+            self.field = tag
+        elif tag == "table":
+            self.table = "stable" in classes
+        elif self.table:
+            if tag == "tr":
+                self.cells, self.icon = [], ""
+            elif tag == "td":
+                self.field = tag
+                if len(self.cells) == 4 and "status" not in classes:
+                    self.table = False
+            elif tag == "i" and len(self.cells) == 4:
+                self.icon = next((s for s in classes if s.startswith("icon--")), "")
+        if self.field == tag:
+            self.text = ""
+
+    def handle_data(self, data):
+        if self.field:
+            self.text += data
+
+    def handle_endtag(self, tag):
+        if tag == self.field:
+            value = unicodedata.normalize("NFKC", self.text).strip()
+            if tag == "h3":
+                self.title = value
+            elif tag == "div":
+                self.caption = value
+            else:
+                self.cells.append(value)
+            self.field = ""
+        if self.table and tag == "tr" and len(self.cells) == 6:
+            self.rows.append(
+                (self.island, self.title, self.caption, self.cells, self.icon)
+            )
+        if tag == "table":
+            self.table = False
+            self.title = self.caption = ""
+
+
+def _resolve(row, now):
+    section, title, caption, cells, icon = row
+    island, name, scheduled, ports = _ISLANDS[section]
+    match = re.fullmatch(
+        r"(\d{4})年(\d{1,2})月(\d{1,2})日\([月火水木金土日]\)\s*"
+        + _CLOCK
+        + r"\s*現在\s*運航状況",
+        caption,
+    )
+    if not match:
+        return None
+    issued = datetime(*map(int, match.groups()), tzinfo=JST)
+    if issued > now or issued.date() != now.date():
+        return None
+    clock, origin, vessel, port, status, note = cells
+    arrival = issued.date()
+    if title == name + "行き" and re.fullmatch(r"大型客船\s*3400便.*", vessel):
+        leg = "am"
+        if clock != "22:30" or origin not in ("東京発(昨晩)発", "東京発(今晩)発"):
+            return None
+        if "今晩" in origin:
+            arrival += timedelta(days=1)
+        departure = arrival - timedelta(days=1)
+    elif (
+        title == name + "発"
+        and island != "hachijo"
+        and origin == "東京行"
+        and re.fullmatch(r"大型客船\s*2400便.*", vessel)
+        and re.fullmatch(r"1[1-5]:[0-5]\d", clock)
+    ):
+        leg, scheduled, departure = "pm", clock, arrival
+    else:
+        return None
+    for m, d in _DEPARTURE.findall(note):
+        if (int(m), int(d)) != (departure.month, departure.day):
+            return None
+    key = (arrival.isoformat(), island, leg)
+    if status == "---" and icon == "icon-----" and now - issued <= _MAX_AGE:
+        message = note or port
+        update = re.fullmatch(
+            r"([01]?\d|2[0-3])(?::([0-5]\d)|時)頃(更新|決定)", message
+        )
+        if update:
+            hour, minute, action = update.groups()
+            target = issued.replace(hour=int(hour), minute=int(minute or 0))
+            if target > now:
+                return key, Operation(
+                    "発表待ち", issued, event=f"{target:%H:%M}頃{action}"
+                )
+        return key, None
+    port = port if port in ports else ""
+    if status == "欠航" and icon == "icon--ng":
+        past = arrival == now.date() and now.strftime("%H:%M") >= scheduled
+        return key, Operation("欠航済み" if past else "欠航発表済み", issued, port)
+    # A departure from Takeshiba is not evidence of an island call.
+    if (
+        leg == "am"
+        and arrival > issued.date()
+        and status == "就航"
+        and icon == "icon--ok"
+        and now - issued <= _MAX_AGE
+    ):
+        sailing = re.fullmatch(
+            r"(?:竹芝|東京)(?:港)?(?:を)?\s*" + _CLOCK + r"\s*出(?:港|航)済み?[。]?",
+            _DEPARTURE.sub("", note).strip(),
+        )
+        if sailing:
+            hour, minute = sailing.groups()
+            stamp = f"{int(hour):02d}:{minute}"
+            if "20:00" <= stamp <= issued.strftime("%H:%M"):
+                return key, Operation("出港済み", issued, event="竹芝 " + stamp)
+    event = ""
+    # 就航 also appears before docking. Only an explicit actual call time
+    # at this island can establish completion, even after the scheduled time.
+    # Require a leading local event. Later times may refer to Tokyo or
+    # another stop, particularly for vessels turning back early.
+    m = re.match(
+        _CLOCK
+        + r"\s*(入港|出港|出航)\s*(予定|済み?|(?=$|[、。]|(?:東京行\s*)?\d{1,2}:))",
+        _DEPARTURE.sub("", note).strip(),
+    )
+    if m:
+        hour, minute, action, suffix = m.groups()
+        stamp = f"{int(hour):02d}:{minute}"
+        if suffix == "予定" and action == "入港":
+            event = stamp + " 入港予定"
+        elif (
+            suffix != "予定"
+            and port
+            and status == "就航"
+            and icon == "icon--ok"
+            and arrival == issued.date()
+            and (
+                leg == "am"
+                and 3 <= int(hour) < 12
+                or leg == "pm"
+                and 10 <= int(hour) <= 16
+            )
+            and stamp <= issued.strftime("%H:%M")
+            and (action == "入港" or leg == "pm" and suffix)
+        ):
+            return key, Operation("運航済み", issued, port, stamp + " " + action)
+    if now - issued > _MAX_AGE:
+        return key, None
+    if status == "就航" and icon == "icon--ok":
+        label = "就航予定"
+    elif status == "天候調査中":
+        label = status
+        decision = re.search(r"最終決定\s*" + _CLOCK + r"(?!\d)", note)
+        if decision:
+            hour, minute = map(int, decision.groups())
+            if issued.replace(hour=hour, minute=minute) > now:
+                event = f"最終決定 {hour:02d}:{minute:02d}"
+    elif not status and icon == "icon--attention":
+        label = "条件付き運航"
+    else:
+        return key, None
+    return key, Operation(label, issued, port, event)
+
+
+def parse_operations(html, now):
+    parser = _Board()
+    parser.feed(html)
+    parser.close()
+    found = {}
+    for row in parser.rows:
+        outcome = _resolve(row, now.astimezone(JST))
+        if outcome is not None:
+            key, value = outcome
+            # Avoid choosing a result from ambiguous duplicate sailings.
+            found[key] = None if key in found else value
+    return {k: v for k, v in found.items() if v}
+
+
+def load_operations(now) -> dict[tuple[str, str, str], Operation]:
+    """One bounded, optional request per publication. No credentials or retries."""
+    try:
+        with requests.get(
+            URL,
+            timeout=(3, 5),
+            stream=True,
+            allow_redirects=False,
+            headers={"Accept-Encoding": "identity"},
+        ) as response:
+            if (
+                response.status_code != 200
+                or int(response.headers.get("Content-Length", 0)) > _MAX_BYTES
+            ):
+                return {}
+            body = bytearray()
+            for chunk in response.iter_content(32_768):
+                if len(body) + len(chunk) > _MAX_BYTES:
+                    return {}
+                body.extend(chunk)
+        return parse_operations(body.decode("utf-8"), now)
+    except Exception:  # noqa: BLE001 - upstream changes must not block forecast updates.
+        logging.getLogger(__name__).warning(
+            "東海汽船の寄港実績を確認できませんでした。"
+        )
+        return {}

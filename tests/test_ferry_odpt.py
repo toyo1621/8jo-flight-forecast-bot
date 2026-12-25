@@ -368,9 +368,13 @@ def test_port_display_and_fallback(tmp_path):
         without_cache = render_ferry(NOW, "/")
         fetch.side_effect = TimeoutError()
         outage = render_ferry(NOW, "/")
-    for html in [without_cache, outage]:
-        assert "12/23 御蔵島 朝　欠航発表済み" in html
-        assert "12/23 三宅島 昼　天候調査中" in html
+    assert "12/23 御蔵島 朝　欠航発表済み" in outage
+    assert "12/23 三宅島 昼　天候調査中" in outage
+    # No saved prediction is needed for the two current call results.
+    current = without_cache.split('data-overview-today="2026-12-23"')[1].split("</tr>")[0]
+    miyake, mikura = current.split('class="call-name">御蔵島')
+    assert "天候調査中" in miyake and "欠航発表済み" not in miyake
+    assert "欠航発表済み" in mikura and "天候調査中" not in mikura
     today = page.split('data-overview-today="2026-12-23"')[1].split("</tr>")[0]
     assert today.count("欠航発表済み") == today.count("天候調査中") == 1
     assert today.count('class="call-score') == 4
@@ -382,3 +386,11 @@ def test_port_display_and_fallback(tmp_path):
         assert leg + "　欠航発表済み" in proof
         assert proof.count('class="call-score') == 1
         assert f'data-odpt-until="{EPOCH + odpt.DISPLAY_LIMIT}"' in proof
+
+
+def test_scheduled_call_clocks_use_the_arrival_day_and_direction():
+    times = report(alert()).times
+    assert times["2026-12-23", "miyake", "am"] == "05:00"
+    assert times["2026-12-23", "mikura", "am"] == "06:00"
+    assert times["2026-12-23", "miyake", "pm"] == "13:45"
+    assert times["2026-12-23", "mikura", "pm"] == "12:40"

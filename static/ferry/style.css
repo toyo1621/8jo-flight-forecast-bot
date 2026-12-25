@@ -433,3 +433,152 @@ html:has(#ferry-dialog[open]){overflow:hidden}
 @media(max-width:720px){
  #ferry-app .forecast-tile__result .sea-models {justify-content:flex-end;gap:3px 7px;font-size:.7rem}
 }
+
+/* The two overnight sailings each take a full row. */
+#ferry-app .focus-days {grid-template-columns:repeat(2,minmax(0,1fr))}
+#ferry-app .focus-days>article:first-child,.overview-focus tr[data-overview-date] {
+  grid-column:1/-1;
+  background:linear-gradient(110deg,#103344,#102632 74%);
+  border:1px solid #4193b5;
+  border-radius:10px;
+}
+#ferry-app .focus-days>article:first-child {padding:15px 18px 8px;gap:12px}
+#ferry-app .ferry-today {margin-bottom:12px}
+#ferry-app .call-heading,.call-content,.call-record,.call-state,.overview-note {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;
+}
+#ferry-app .call-heading {width:100%;grid-column:1/-1;font-size:1.03rem;line-height:1.5}
+#ferry-app .call-heading b {color:#a8e4dd;margin-right:4px;font-weight:750}
+#ferry-app .call-heading [data-arrival-label] {color:#78d6ff}
+#ferry-app .call-heading time {font-weight:700}
+#ferry-app .sailing-line {font-size:.83rem;color:#c5dae4;font-weight:500}
+.sailing-line [data-tonight] {color:#95e1ff;font-weight:700}
+#ferry-app .call-content {width:100%;margin:5px 0;justify-content:flex-start;gap:5px 24px;line-height:1.45}
+#ferry-app .call-content>span:first-child,.call-leg {font-size:.82rem;color:#c1d5df}
+.call-state {justify-content:flex-start;gap:2px 10px;color:#d0e3ef}
+.call-state strong {font-size:1.12rem;line-height:1.45}
+.call-state.arrived strong {color:#82e6c7}
+.call-state.uncertain strong {color:#ffce83}
+#ferry-app .call-state.cancelled strong {color:#ffad9b}
+.call-state small {font-size:.82rem;color:#d5e7ed}
+.call-record,.stop-board .ferry-today>details {width:100%;border-top:1px solid #314852}
+.call-record {padding-top:9px;justify-content:flex-start;line-height:1.5}
+.call-record .today-open {margin-left:auto}
+#ferry-app .ferry-today .week-value {font-size:1rem}
+#ferry-app .tomorrow-card {grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto}
+#ferry-app .tomorrow-card .call-content {align-content:center;align-items:flex-start;flex-direction:column;justify-content:center}
+#ferry-app .tomorrow-card .forecast-tile__result {justify-items:end;text-align:right}
+#ferry-app .tomorrow-card .forecast-tile__score {font-size:2.25rem;justify-content:end}
+#ferry-app .tomorrow-card :is(.forecast-tile__label,.sea-models) {justify-content:flex-end}
+#ferry-app .tomorrow-card :is(.forecast-tile__footer,.yaene-badge,.ferry-nojs,.call-metrics) {grid-column:1/-1}
+.call-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 2px;text-align:center;font-variant-numeric:tabular-nums}
+.call-metrics>span {display:grid;gap:3px;line-height:1.4}
+.call-metrics>span+span {border-left:1px solid #345465}
+.call-metrics small {font-size:.78rem;color:#bfd7e1;font-weight:450}
+.call-metrics b {font-size:1rem;white-space:nowrap}
+.call-metrics b small {font-size:.76em}
+.sailing-timetable {display:block;margin-top:12px;text-align:right}
+.stop-board .ferry-today .call-heading {padding:12px 15px 0}
+.stop-board .ferry-today .stop-grid {padding:10px 0 13px}
+.stop-board .ferry-today .call-state {justify-content:center;margin-top:5px}
+.stop-board .ferry-today .stop-grid>div {padding-inline:5px}
+#ferry-app .focus-days .stop-tile:first-child .stop-grid>div {padding-inline:8px;gap:4px}
+#ferry-app .focus-days .stop-tile:first-child .sea-models {display:flex;margin:0}
+#ferry-app .focus-days .stop-tile:first-child .call-score {font-size:2rem}
+.stop-grid .call-metrics {width:100%;margin-top:auto;grid-template-columns:repeat(3,minmax(0,1fr));padding-top:10px}
+.overview-focus,.overview-focus tbody {display:grid;width:100%}
+.overview-focus {margin-top:14px;font-variant-numeric:tabular-nums}
+.overview-focus tbody {gap:12px}
+.overview-focus tr {display:grid;grid-template-columns:2fr 2fr 1fr;gap:12px 0;padding:13px 15px 10px;background:#10242f;border:1px solid #304d5e;border-radius:10px;text-align:center}
+.overview-focus :is(td,th) {padding:0;min-width:0}
+.overview-focus td+td:not(.overview-note) {border-left:1px solid #345465}
+.overview-focus button {display:flex;flex-direction:column;align-items:stretch;width:100%;height:100%;padding:0;cursor:pointer;color:inherit;background:transparent;font:inherit;border:0;border-radius:6px}
+.overview-focus button:hover {background:#214557}
+.overview-focus button:focus-visible {outline:2px solid var(--blue)}
+.overview-focus .overview-pair {display:grid;grid-template-columns:1fr 1fr}
+.overview-leg,.overview-focus .call-state {display:grid;align-content:start;justify-content:center;justify-items:center;line-height:1.45;gap:3px}
+.overview-leg {margin-top:5px}
+.overview-leg small {font-size:.79rem;color:#c2d9e4}
+.overview-leg .call-state strong {font-size:.9rem}
+.overview-leg .call-score {font-size:1.45rem}
+.overview-focus [data-overview-today] .call-score {font-size:.94rem}
+.overview-note {grid-column:1/-1;border-top:1px solid #345465;color:#bfd2dd;font-size:.8rem}
+.overview-focus .overview-note {padding-top:8px}
+.overview-note span {color:#ace2f4;font-weight:650}
+@media(max-width:760px) {
+  .overview-focus tr {grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 8px;gap:10px 0}
+  .overview-focus .overview-pair {grid-template-columns:1fr;gap:6px}
+  .overview-leg+.overview-leg {border-top:1px solid #345465;padding-top:7px}
+  .overview-leg small {font-size:.73rem}
+  .overview-leg .call-score {font-size:1.25rem}
+  .overview-leg .call-state strong {font-size:.82rem}
+  .overview-leg {padding-inline:2px}
+  .overview-note {font-size:.73rem}
+  .call-name {font-size:.95rem}
+  .stop-grid .call-metrics {grid-template-columns:1fr;gap:5px}
+  .stop-grid .call-metrics>span {display:flex;justify-content:space-between;align-items:baseline;border:0;gap:0}
+  .stop-grid .call-metrics b {font-size:.87rem}
+  .stop-grid .call-metrics small {font-size:.7rem}
+  #ferry-app .focus-days .stop-tile:first-child .sea-models {display:grid}
+}
+@media(max-width:640px) {
+  #ferry-app .focus-days {grid-template-columns:minmax(0,1fr)}
+  #ferry-app .focus-days>article:first-child {padding:12px 10px 4px;gap:10px 4px}
+  #ferry-app .call-heading {gap:3px 6px;font-size:.96rem}
+  #ferry-app .call-heading h4 {font-size:inherit}
+  #ferry-app .sailing-line {font-size:.74rem}
+  #ferry-app .call-content>span:first-child,.call-leg {font-size:.74rem}
+  #ferry-app .call-content {gap:5px 15px}
+  #ferry-app .tomorrow-card .forecast-tile__score {font-size:1.95rem}
+  #ferry-app .tomorrow-card .forecast-tile__result .sea-models {display:grid;text-align:left}
+  #ferry-app .tomorrow-card .forecast-tile__result .sea-models b {margin-left:auto}
+  .call-state strong {font-size:1rem}
+  .call-state small {font-size:.76rem}
+  .call-metrics small {font-size:.71rem}
+  .call-metrics b {font-size:.86rem}
+  .call-metrics b small {font-size:.72em}
+  .stop-board .ferry-today .call-heading {padding:10px 10px 0}
+  #ferry-app .focus-days .stop-tile:first-child .stop-grid>div {padding-inline:6px}
+  #ferry-app .focus-days .stop-tile:first-child .call-score {font-size:1.72rem}
+  #ferry-app .stop-board .ferry-today>details>summary>span:first-child {flex-basis:auto}
+  #ferry-app .stop-board .ferry-today>details>summary {font-size:.74rem;gap:4px}
+}
+@media(max-width:380px) {
+  .call-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .call-metrics>span:nth-child(odd) {border-left:0}
+  #ferry-app .focus-days .stop-tile:first-child .stop-grid>div {padding-inline:3px}
+  .stop-grid .call-metrics small {font-size:.65rem}
+  .stop-grid .call-metrics b {font-size:.8rem}
+  .overview-note {font-size:.67rem}
+}
+
+.call-state small span {display:inline-block}
+.overview-focus button .overview-pair {flex:1}
+#ferry-app .call-announcement .call-state {justify-content:center}
+#ferry-app .call-announcement .call-state strong {font-size:.83rem}
+#ferry-app .call-announcement .cancelled strong {font-size:1.08rem}
+#ferry-app .call-announcement .call-state small {font-size:.78rem}
+#ferry-app .stop-tile:first-child .stop-grid {align-items:stretch}
+#ferry-app .stop-tile:first-child .stop-grid>div {display:grid;grid-row:span 5;grid-template-rows:subgrid;align-items:start;justify-items:center}
+#ferry-app .stop-tile:first-child .stop-grid .call-metrics {grid-row:5;align-self:end}
+@media(max-width:640px){
+  #ferry-app .sailing-line {font-size:.72rem}
+  #ferry-app .call-heading {gap:3px 4px}
+  .overview-focus .call-state small {font-size:.7rem}
+}
+
+.overview-focus [data-overview-date] .overview-leg>.call-state {min-height:2.65rem;align-content:center}
+.overview-focus [data-overview-date] .call-state strong {font-size:.8rem}
+.overview-focus [data-overview-date] .overview-leg>.call-score {margin-top:auto}
+#ferry-app .ferry-today .call-content {margin-inline:0;gap:4px 18px}
+#ferry-app .ferry-today .call-content .call-state {gap:2px 9px}
+@media(min-width:761px){
+  #ferry-app .tomorrow-card .call-content {align-items:flex-start}
+  #ferry-app .tomorrow-card {grid-template-columns:1fr 1fr 2fr;grid-template-rows:auto 1fr auto;gap:15px}
+  #ferry-app .tomorrow-card .call-metrics {grid-column:3;align-self:center}
+  #ferry-app .tomorrow-card .forecast-tile__result {justify-items:center;text-align:center}
+  #ferry-app .tomorrow-card :is(.forecast-tile__label,.forecast-tile__score,.sea-models) {justify-content:center}
+}
+@media(max-width:380px){
+  #ferry-app .sailing-line {font-size:.68rem}
+}

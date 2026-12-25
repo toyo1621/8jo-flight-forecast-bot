@@ -152,11 +152,13 @@ def test_overview_shows_all_five_scores_through_day_eleven():
     overview = html.split('id="island-overview"', 1)[1].split("</section>", 1)[0]
     assert overview.count('data-overview-date="') == 11
     assert overview.count('data-overview-show="') == 33
-    near, far = overview.split("</table>", 1)
+    near, middle, far = overview.split("</table>", 2)
+    assert middle.count('class="call-score') == 20
     assert 'class="overview-wave"' not in near
     assert far.count('class="overview-wave"') == 0
     assert far.count('class="call-score') == 30
-    first = near.split("<tbody>", 1)[1].split("</tr>", 1)[0]
+    assert "本日着" in near and "明日着" in near
+    first = near.split('data-overview-date="', 1)[1].split("</tr>", 1)[0]
     stops, arrival = first.split('data-target="hachijo"')
     assert "欠航発表済み" not in stops and "欠航発表済み" in arrival
     assert 'data-odpt-until="' in arrival

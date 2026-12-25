@@ -1,8 +1,9 @@
+{% import "ferry/_focus.html" as focus with context %}
 {% from "ferry/_compare.html" import pair %}
 {% macro n(value, unit, digits=2) -%}
   {{ ("%." ~ digits ~ "f")|format(value) ~ unit if value is not none else "—" }}
 {%- endmacro %}
-{% macro score(c) -%}
+{% macro score(c, show_notice=true) -%}
   {% if c.cancelled %}
   <strong class="port-notice port-cancel" data-odpt-until="{{ c.notice.until }}">{{ c.notice.status }}</strong>
   {% elif c.score is none %}<span class="call-hold">判定保留</span>
@@ -10,7 +11,7 @@
   {% set v = c.score %}
   <strong class="call-score{% if v < 60 %} caution{% endif %}"><span class="week-symbol">{{ "◎" if v >= 95 else "〇" if v >= 75 else "△" if v >= 35 else "×" }}</span>{{ "%.1f"|format(v) }}</strong>
   {% endif %}
-  {% if c.notice and not c.cancelled %}<span class="port-notice ferry-review" data-odpt-until="{{ c.notice.until }}">{{ c.notice.status }}</span>{% endif %}
+  {% if show_notice and c.notice and not c.cancelled %}<span class="port-notice ferry-review" data-odpt-until="{{ c.notice.until }}">{{ c.notice.status }}</span>{% endif %}
 {%- endmacro %}
 {% macro similar_history(h, leg) %}
   {% set labels = {"w5": "5時の波高", "peak": "5地点最大波高", "pressure": "八丈島の海面気圧", "height": "波高", "period": "波周期", "direction": "波の来る方位"} %}
@@ -94,36 +95,64 @@
   </div>
   <div class="days">
     <div class="day">
-      {% if island.saved %}
-      <div class="ferry-today" data-call-saved="{{ island.saved.arr }}">
+      {% set current = island.today %}
+      <div class="ferry-today" data-call-saved="{{ current.arr }}">
+        <div class="call-heading">
+          <span><b>本日着</b> <time datetime="{{ current.arr }}">{{ ferry.today.arrival }}</time></span>{{ focus.sailing(current, true) }}
+        </div>
+        <div class="stop-grid">
+        {% for c in current.calls %}
+          <div>
+            <span class="call-leg">{{ "朝　東京から" if loop.first else "昼　東京へ" }}{% if c.clock %}　{{ c.clock }}{{ "着" if loop.first else "発" }} 定刻{% endif %}</span>
+            {{ focus.status(c.notice, "入港未確認" if loop.first else "出港未確認") }}
+          </div>
+        {% endfor %}
+        </div>
+        {% if island.saved %}
         <details>
           <summary>
-            <span><b>今日</b> <time datetime="{{ island.saved.arr }}">{{ island.saved.date }}</time>　出港前 {{ island.saved.captured }} の試算</span>
-            <span>朝 {{ score(island.saved.calls[0]) }} 昼 {{ score(island.saved.calls[1]) }}</span>
+            <span>出港前 {{ island.saved.captured }} の予報</span>
+            <span>{% for c in current.calls %}{{ "朝" if loop.first else "昼" }} {% if c.cancelled %}—{% else %}{{ score(c, false) }}{% endif %} {% endfor %}</span>
             <span class="today-open">根拠</span>
           </summary>
           {{ proof(island,island.saved) }}
         </details>
+        {% endif %}
       </div>
-      {% endif %}
-      <div class="day-heading">
-        <div class="day-title"><h3>大型客船<span class="ferry-ship">寄港予測</span></h3></div>
-        <a class="day-share-link" href="https://www.tokaikisen.co.jp/boarding/timetable/" target="_blank" rel="noopener noreferrer">定刻・時刻表</a>
-      </div>
-      <div class="flights">
+      <div class="flights focus-days">
       {% for d in island.days[:3] %}
         <article class="forecast-tile stop-tile" data-call-date="{{ d.arr }}">
+          {% if loop.first %}
+          <div class="call-heading">
+            <h4><b data-relative="{{ d.arr }}" data-arrival-label>明日着</b> <time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
+            {{ focus.sailing(ferry.near[0]) }}
+          </div>
+          {% else %}
           <div class="forecast-tile__identity">
             <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ ["明日","明後日","3日後"][loop.index0] }}</span><time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
             <small>前夜 {{ d.departure }} 竹芝発</small>
           </div>
+          {% endif %}
           <div class="stop-grid">
           {% for c in d.calls %}
             <div>
-              <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}</p>
-              {{ score(c) }}
+              <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}{% if c.clock and not d.lead %} <span>{{ c.clock }}{{ "着" if loop.first else "発" }} 定刻</span>{% endif %}</p>
+              {% if not d.lead %}
+              <div class="call-announcement">
+                {{ focus.status(c.notice, "運航情報は未確認" if loop.first else "予測のみ") }}
+              </div>
+              {% if not c.cancelled %}{{ score(c,false) }}{% endif %}
+              {% else %}{{ score(c) }}{% endif %}
               {% if not c.cancelled and c.score is not none %}{{ pair(c.comparison) }}{% endif %}
+              {% if not d.lead %}
+              <div class="call-metrics">
+                {{ focus.metric(c.hour ~ "時の波高",c.wave,"m") }}
+                {{ focus.metric("波周期",c.period,"秒",1) }}
+                {{ focus.metric("最大瞬間風速",c.gust,"m/s",1) }}
+              </div>
+              {% else %}
               <p class="stop-wave">{{ c.hour }}時の波高 <b>{{ n(c.wave, " m") }}</b></p>
+              {% endif %}
             </div>
           {% endfor %}
           </div>
