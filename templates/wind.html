@@ -6,14 +6,14 @@
   <meta name="robots" content="index,follow"><link rel="canonical" href="{{ page_url }}">
   <title>風向・風速別の欠航傾向｜八丈島便の運航目安</title>
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
-  <link rel="stylesheet" href="../static/styles.css?v=20261207-wind-bands-1">
+  <link rel="stylesheet" href="../static/styles.css?v=20261226-wind-directions">
 </head>
 <body>{% set asset_prefix = "../" %}<main class="container container--minimal wind-page">
   <header class="header header--minimal">
     <p class="page-nav"><a href="../">トップページへ｜今日の八丈島便の運航目安を見る</a></p>
     <p class="about-label">WIND HISTORY</p>
     <h1>風向・風速別の欠航傾向</h1>
-    <p class="lead">対象3便の過去実績を16方位に分け、その風の条件で欠航・引き返しが何件あったかを集計しています。</p>
+    <p class="lead">対象3便の欠航・引き返しの割合を、8方位の風向と風の強さ別に集計しています。各表の下で、同じ実績を16方位でも確認できます。</p>
   </header>
 
   <section class="wind-summary" aria-labelledby="wind-summary-title">
@@ -31,51 +31,49 @@
   <section class="wind-reading" aria-labelledby="wind-evidence-title">
     <h2 id="wind-evidence-title">実績から読み取れること・読み取れないこと</h2>
     {% if summary.well_sampled_directions %}
-      <p>記録が多い風向（{{ summary.limited_sample }}件以上・件数順）は次のとおりです。風速の異なる便も含むため、危険な風向の順位ではありません。</p>
+      <p>8方位のうち、記録が多い風向（{{ summary.limited_sample }}件以上・件数順）は次のとおりです。風速の異なる便も含むため、危険な風向の順位ではありません。</p>
       <ul>{% for row in summary.well_sampled_directions %}<li>{{ row.label }}：欠航・引き返し{{ row.cancelled_count }}/{{ row.sample_count }}件（{{ row.rate }}%）</li>{% endfor %}</ul>
     {% else %}<p>{{ summary.limited_sample }}件以上の実績がある風向はまだありません。風向ごとの傾向を断定できる段階ではありません。</p>{% endif %}
-    <p>風向は風が吹いてくる方向です。北は0°、東は90°、南は180°、西は270°で、各方位は中心から±11.25°の範囲です。まず風向を合わせ、次に平均風速と最大瞬間風速を別々に確認してください。</p>
+    <p>風向は風が吹いてくる方向です。北は0°、東は90°、南は180°、西は270°で、8方位は中心から±22.5°、16方位は±11.25°の範囲です。例として、8方位の北東は22.5°以上67.5°未満です。</p>
     <p>{{ summary.minimum_sample }}件未満は割合を表示せず、{{ summary.minimum_sample }}〜{{ summary.limited_sample - 1 }}件は「少数」と表示します。0%でも安全の保証ではなく、100%でも必ず欠航する条件ではありません。視程・降水・機材事情などを揃えた比較ではなく、季節や観測期間の偏りも残ります。</p>
     <p>視界に関わる条件は<a href="../visibility/">視程・低層雲量・降水量別の欠航傾向</a>、具体的な日ごとの予報と結果は<a href="../history/">過去の予測と実際の運航結果</a>で確認できます。<a href="../guide/">参考スコアの計算方法</a>とは別の集計です。</p>
   </section>
 
-  <section class="wind-matrix" aria-labelledby="speed-matrix-title">
-    <div class="wind-matrix-heading">
-      <div><p class="about-label">AVERAGE WIND</p><h2 id="speed-matrix-title">風向×平均風速</h2></div>
-      <p>同じ方位でも、平均風速が強くなったときの過去の欠航割合を比較できます。</p>
-    </div>
-    <div class="wind-table-wrap" role="region" aria-label="風向と平均風速別の欠航割合" tabindex="0">
+  {% macro wind_table(rows, measure, bands, cells_key) -%}
+    <div class="wind-table-wrap" role="region" aria-label="風向{{ rows|length }}方位と{{ measure }}別の欠航割合" tabindex="0">
       <table class="wind-trend-table">
-        <thead><tr><th scope="col">風向</th>{% for label in summary.speed_bands %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in summary.rows %}<tr>
+        <thead><tr><th scope="col">風向 <span>{{ rows|length }}方位</span></th>{% for label in bands %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in rows %}<tr>
           <th scope="row"><strong>{{ row.label }}</strong><small>{{ row.center_degrees_label }}°</small></th>
-          {% for cell in row.speed_cells %}<td class="wind-rate wind-rate--{{ cell.tone }}">
+          {% for cell in row[cells_key] %}<td class="wind-rate wind-rate--{{ cell.tone }}">
             {% if cell.evidence == 'insufficient' %}<strong>データ不足</strong>{% else %}<strong>{{ cell.rate }}%</strong>{% endif %}
             <small>{{ cell.cancelled_count }}/{{ cell.sample_count }}件{% if cell.evidence == 'limited' %}・少数{% endif %}</small>
           </td>{% endfor %}
         </tr>{% endfor %}</tbody>
       </table>
     </div>
-  </section>
+  {%- endmacro %}
 
-  <section class="wind-matrix" aria-labelledby="gust-matrix-title">
+  {% macro matrix(key, measure, title, description, bands) %}
+  <section class="wind-matrix" aria-labelledby="{{ key }}-matrix-title">
     <div class="wind-matrix-heading">
-      <div><p class="about-label">WIND GUST</p><h2 id="gust-matrix-title">風向×最大瞬間風速</h2></div>
-      <p>突風が強い条件での実績です。平均風速の表と同じ便を別の切り口で集計しているため、二つの割合を掛け合わせないでください。</p>
+      <div><p class="about-label">{{ title }}</p><h2 id="{{ key }}-matrix-title">風向×{{ measure }}</h2></div>
+      <p>{{ description }}</p>
     </div>
-    <div class="wind-table-wrap" role="region" aria-label="風向と最大瞬間風速別の欠航割合" tabindex="0">
-      <table class="wind-trend-table">
-        <thead><tr><th scope="col">風向</th>{% for label in summary.gust_bands %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in summary.rows %}<tr>
-          <th scope="row"><strong>{{ row.label }}</strong><small>{{ row.center_degrees_label }}°</small></th>
-          {% for cell in row.gust_cells %}<td class="wind-rate wind-rate--{{ cell.tone }}">
-            {% if cell.evidence == 'insufficient' %}<strong>データ不足</strong>{% else %}<strong>{{ cell.rate }}%</strong>{% endif %}
-            <small>{{ cell.cancelled_count }}/{{ cell.sample_count }}件{% if cell.evidence == 'limited' %}・少数{% endif %}</small>
-          </td>{% endfor %}
-        </tr>{% endfor %}</tbody>
-      </table>
-    </div>
+    {{ wind_table(summary.overview_rows, measure, bands, key ~ "_cells") }}
+    <details class="wind-detail">
+      <summary>
+        <span class="visually-hidden">{{ measure }}　</span>
+        <span class="wind-detail-open">16の風向でみる</span>
+        <span class="wind-detail-close">16の風向の表を閉じる</span>
+      </summary>
+      {{ wind_table(summary.rows, measure, bands, key ~ "_cells") }}
+    </details>
   </section>
+  {% endmacro %}
+
+  {{ matrix("speed", "平均風速", "AVERAGE WIND", "同じ方位でも、平均風速が強くなったときの過去の欠航割合を比較できます。", summary.speed_bands) }}
+  {{ matrix("gust", "最大瞬間風速", "WIND GUST", "突風が強い条件での実績です。平均風速の表と同じ便を別の切り口で集計しているため、二つの割合を掛け合わせないでください。", summary.gust_bands) }}
 
   <section class="wind-reading" aria-labelledby="wind-reading-title">
     <h2 id="wind-reading-title">見方</h2>
