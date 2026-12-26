@@ -1,23 +1,45 @@
+import csv
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
 import pytest
 
 from flight_forecast import ferry_statistics as stats
 
 
+def test_statistics_coverage_and_pre_departure_wave_files():
+    with Path(stats.__file__).with_suffix(".csv").open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
+    first, last = date(2024, 6, 1), date(2026, 12, 25)
+    excluded = {date(2024, 9, 19), date(2025, 9, 6), date(2025, 12, 31)}
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    assert [date.fromisoformat(r["arr"]) for r in rows] == [d for d in days if d not in excluded]
+    for row in rows:
+        arrival = date.fromisoformat(row["arr"])
+        modified = datetime.fromisoformat(row["wave_file_modified_utc"])
+        assert modified.tzinfo == UTC
+        assert modified.date() == arrival - timedelta(days=1)
+        assert modified.hour < 13  # 22:00 JST, before the scheduled Tokyo departure.
+        fallback = date(2026, 4, 6) <= arrival <= date(2026, 4, 10)
+        assert row["pressure_source"] == ("ecmwf_ifs025" if fallback else "jma_msm")
+
+
 def test_hachijo_both_tables_use_every_arrival_once_at_each_resolution():
     result = stats.build_ferry_cancellation_summary()
-    assert (result["first_date"], result["last_date"]) == ("2025-11-18", "2026-11-29")
-    assert (result["operated_count"], result["cancelled_count"], result["rate"]) == (285, 86, 23.2)
+    assert (result["first_date"], result["last_date"]) == ("2024-06-01", "2026-12-25")
+    assert result["excluded_days"] == 3
+    assert (result["operated_count"], result["cancelled_count"], result["rate"]) == (767, 168, 18.0)
     for name, columns in (("pressure", 5), ("period", 4)):
         for resolution, count in (("rows", 7), ("detail", 14)):
             rows = result[name][resolution]
             assert len(rows) == count
             assert all(len(r["cells"]) == columns for r in rows)
             assert all(r["sample_count"] == sum(c["sample_count"] for c in r["cells"]) for r in rows)
-            assert sum(r["sample_count"] for r in rows) == result["sample_count"] == 371
-            assert sum(c["cancelled_count"] for r in rows for c in r["cells"]) == 86
+            assert sum(r["sample_count"] for r in rows) == result["sample_count"] == 935
+            assert sum(c["cancelled_count"] for r in rows for c in r["cells"]) == 168
     for name, expected in [
-        ("pressure", [(10, 17), (3, 13), (1, 11), (1, 21), (0, 2)]),
-        ("period", [(9, 22), (5, 22), (1, 9), (0, 11)]),
+        ("pressure", [(7, 39), (1, 43), (1, 43), (0, 28), (0, 10)]),
+        ("period", [(2, 65), (6, 57), (0, 20), (1, 21)]),
     ]:
         example = result[name]["example"]
         assert example["label"] == "2.0〜2.5"
@@ -62,7 +84,7 @@ def test_edges_sample_sizes_and_local_measurements(monkeypatch):
         {"arr": f"2026-01-{i}", "hachijo_m": 4, "hachijo_msl_hpa": 1025, "hachijo_s": 9, "cancel": 1}
         for i in range(23, 26)
     )
-    monkeypatch.setattr(stats, "_training_rows", lambda: records)
+    monkeypatch.setattr(stats, "_statistics_rows", lambda: records)
     result = stats.build_ferry_cancellation_summary()
     for name, col, few_col in (("pressure", 1, 2), ("period", 2, 1)):
         rows = result[name]["rows"]
@@ -83,7 +105,7 @@ def test_edges_sample_sizes_and_local_measurements(monkeypatch):
 
 @pytest.mark.parametrize("bad", [{"hachijo_s": float("nan")}, {"hachijo_m": -1}, {"cancel": 2}, {}])
 def test_invalid_or_duplicate_arrivals_do_not_create_misleading_counts(monkeypatch, bad):
-    row = stats._training_rows()[0]
-    monkeypatch.setattr(stats, "_training_rows", lambda: [row | bad] if bad else [row, row])
+    row = stats._statistics_rows()[0]
+    monkeypatch.setattr(stats, "_statistics_rows", lambda: [row | bad] if bad else [row, row])
     with pytest.raises(ValueError, match="Invalid Hachijo"):
         stats.build_ferry_cancellation_summary()

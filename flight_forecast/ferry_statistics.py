@@ -1,10 +1,12 @@
 """Historic cancellations for Tokyo to Hachijo, using the local 09:00 JST forecasts."""
 
+import csv
 import itertools
 from bisect import bisect_right
+from datetime import date
 from math import isfinite
+from pathlib import Path
 
-from flight_forecast.ferry_history import _training_rows
 from flight_forecast.wind_statistics import (
     LIMITED_SAMPLE,
     MINIMUM_PUBLIC_SAMPLE,
@@ -16,6 +18,21 @@ WAVE_HEIGHTS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
 FINE_HEIGHTS = tuple(i / 4 for i in range(4, 17))
 PRESSURES = (1010, 1015, 1020, 1025)
 PERIODS = (7, 8, 9)
+
+
+def _statistics_rows():
+    """Load the same-grid history independently of the score's training set."""
+    with Path(__file__).with_suffix(".csv").open(encoding="utf-8", newline="") as source:
+        return [
+            {
+                "arr": row["arr"],
+                "hachijo_m": float(row["hachijo_m"]),
+                "hachijo_s": float(row["hachijo_s"]),
+                "hachijo_msl_hpa": float(row["hachijo_msl_hpa"]),
+                "cancel": int(row["cancel"]),
+            }
+            for row in csv.DictReader(source)
+        ]
 
 
 def _labels(edges):
@@ -59,9 +76,9 @@ def _measure(records, key, edges):
 
 
 def build_ferry_cancellation_summary():
-    """Share the fitted sample across both tables, without accessing live services."""
-    records = _training_rows()
-    dates = [record["arr"] for record in records]
+    """Count the same complete arrivals in both tables without live requests."""
+    records = _statistics_rows()
+    dates = [date.fromisoformat(record["arr"]) for record in records]
     if (
         not records
         or len(set(dates)) != len(records)
@@ -76,9 +93,11 @@ def build_ferry_cancellation_summary():
     ):
         raise ValueError("Invalid Hachijo ferry history")
     cancelled = sum(record["cancel"] for record in records)
+    first, last = min(dates), max(dates)
     return {
-        "first_date": min(dates),
-        "last_date": max(dates),
+        "first_date": first.isoformat(),
+        "last_date": last.isoformat(),
+        "excluded_days": (last - first).days + 1 - len(dates),
         "sample_count": len(records),
         "cancelled_count": cancelled,
         "operated_count": len(records) - cancelled,

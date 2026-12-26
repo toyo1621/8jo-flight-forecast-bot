@@ -28,7 +28,7 @@
     <h2 id="sample-title">集計対象</h2>
     <p><strong>{{ summary.sample_count }}便</strong>（運航{{ summary.operated_count }}便・欠航{{ summary.cancelled_count }}便）　欠航率 <strong>{{ summary.rate }}%</strong></p>
     <p>八丈島への到着予定日　{{ summary.first_date|replace('-', '/') }}〜{{ summary.last_date|replace('-', '/') }}</p>
-    <p>竹芝出港前に出ていた、到着予定日の午前9時（日本時間）の予報を使いました。波高は八丈島沖の有義波高です。</p>
+    <p>竹芝出港前の予報で、到着予定日の午前9時（日本時間）の海況と気圧を比べました。運航記録か出港前の予報を確認できなかった{{ summary.excluded_days }}日分は除外しました。</p>
   </section>
   <aside class="wind-caution" aria-label="数値の注意点">
     <strong>表の数値は、過去にその条件で欠航した便の割合です。</strong>
@@ -104,12 +104,17 @@
 
   <section class="wind-reading" aria-labelledby="limits-title">
     <h2 id="limits-title">運航参考スコアとの違い</h2>
-    <p>二つの表は、モデルの学習に使った同じ{{ summary.sample_count }}便を別々に集計したものです。運航参考スコアは途中の島の波や復路の海況なども考慮します。表の割合を掛け合わせたり、スコアに追加したりはしていません。</p>
+    <p>二つの表は同じ{{ summary.sample_count }}便を集計しています。期間を通じて同じ条件で比べるため、八丈島沖の同じ地点で、ECMWFの0.25度格子の有義波高と平均波周期を使いました。運航目安のページとは予報の格子が異なるため、同じ日でも値が違うことがあります。</p>
+    <p>運航参考スコアは途中の島の波や復路の海況なども考慮します。この表の欠航率はスコアの計算に使っていません。</p>
     <p><a href="../">三御八航路の運航目安へ戻る</a>　<a href="https://www.tokaikisen.co.jp/schedule/#Hachijojima" rel="noreferrer">東海汽船の運航状況</a></p>
   </section>
   <footer>
     <p>寄港実績　「東京諸島の運航記録」をもとに集計<br>
-    気象・海況予報　気象庁・ECMWF（<a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>、加工）</p>
+    波高・平均波周期　<a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" rel="noreferrer">ECMWF Open Data</a> から地点と時刻を選び、運航記録と照合<br>
+    海面気圧　気象庁、欠測時はECMWF（<a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>、加工）</p>
+    <p lang="en">This service is based on data and products of the <a href="https://www.ecmwf.int/" rel="noreferrer">European Centre for Medium-Range Weather Forecasts (ECMWF)</a>.
+    This ECMWF data is published under a Creative Commons Attribution 4.0 International (<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>).
+    ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.</p>
   </footer>
 </main>
 </body></html>
