@@ -71,6 +71,16 @@ def test_ferry_key_is_limited_to_static_build_on_main():
     assert "run: python -m flight_forecast.build_static" in step
 
 
+def test_marine_cache_is_separate_and_only_schedule_requests_extra_ferry_check():
+    from flight_forecast.ferry_departures import CACHE
+
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert f"path: .cache/{CACHE.with_suffix('.weather.json').name}" in workflow
+    assert "key: ferry-weather-v1-${{ github.run_id }}-${{ github.run_attempt }}" in workflow
+    assert 'const scheduled = process.env.GITHUB_EVENT_NAME === "schedule";' in workflow
+    assert "{ checkFerry: scheduled }" in workflow
+
+
 def test_pages_artifacts_are_retained_for_thirty_days():
     workflow = WORKFLOW.read_text(encoding="utf-8")
 

@@ -54,7 +54,7 @@
   <p class="ferry-caption pressure-note">海面気圧の予報 {{ "%.1f"|format(d.hachijo_msl_hpa) }} hPa は学習範囲を超えるため、計算では上限の {{ "%.1f"|format(d.pressure_used) }} hPa を使いました。</p>
   {% endif %}
   {% if d.dual %}
-  <p class="ferry-caption">到着{{ d.lead+1 }}日前は、往復と往路のみの2通りで比較し、欠航リスクが高い方を使います。今回は<strong>{{ '往路のみ' if d.outward else '往復' }}のモデル</strong>を採用しました。</p>
+  <p class="ferry-caption">到着{{ d.forecast_lead+1 }}日前は、往復と往路のみの2通りで比較し、欠航リスクが高い方を使います。今回は<strong>{{ '往路のみ' if d.outward else '往復' }}のモデル</strong>を採用しました。</p>
   {% endif %}
   <h5>スコアの内訳 <small>標準点からの加減点</small></h5>
   <dl class="ferry-parts">
@@ -76,7 +76,7 @@
   {% if d.history %}{{ hist.past_results(d.history) }}{% endif %}
   {% if d.route %}{{ marine.route_table(d, guide) }}{% endif %}
   {% if d.route and not d.official %}
-  <p class="ferry-caption">到着{{ d.lead+1 }}日前の検証（250便）で、ブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
+  <p class="ferry-caption">到着{{ d.forecast_lead+1 }}日前の検証（250便）で、ブライアスコアは {{ "%.5f"|format(d.brier) }}、過去の平均欠航率を使った場合は {{ "%.5f"|format(d.climate) }}。数値が小さいほど良好です。 <a href="#study">予測精度を見る</a></p>
   {% endif %}
 </div>
 {% endmacro %}
@@ -183,7 +183,7 @@
     <details class="week-day" id="ferry-{{ d.arr }}">
       <summary class="week-grid">
         <time datetime="{{ d.arr }}">{{ d.day }}<small>（{{ d.weekday }}）</small></time>
-        <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{{ review(d) }}{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
+        <span class="sea-outlook"><span>{{ result(d,true) }}{% if d.forecast_lead+1>=7 and d.score is not none %}<sup class="ferry-far" aria-label="長期予報">※</sup>{% endif %}</span>{{ review(d) }}{% if d.route %}{{ marine.badges(d.sea.alerts,ferry.alert_labels) }}{% endif %}</span>
         {% if d.route %}
         {% for label, v in [('三宅島',d.m5w),('御蔵島',d.k6w),('八丈島',d.h9w),('9地点最大',d.sea.max)] %}
         <span class="ferry-wave{% if loop.index <= 2 %} wide{% endif %}{% if loop.last %} peak{% endif %}"><span class="visually-hidden">{{ label }}の波高 </span>{{ "%.2f"|format(v) }}<span class="visually-hidden"> メートル</span></span>

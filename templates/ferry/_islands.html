@@ -55,8 +55,8 @@
       <tr><th>波の来る方位</th>{% for c in d.calls %}<td>{{ n(c.direction,"°",0) }}</td>{% endfor %}</tr>
       </tbody>
     </table>
-    {% if d.lead >= 5 %}
-    <p class="ferry-caption">長期予報のため精度が下がります。この日の表示下限は{{ score_floors[2 if d.lead >= 6 else 1] }}点です。</p>
+    {% if d.forecast_lead >= 5 %}
+    <p class="ferry-caption">長期予報のため精度が下がります。この日の表示下限は{{ score_floors[2 if d.forecast_lead >= 6 else 1] }}点です。</p>
     {% endif %}
     {% for c in d.calls if c.notice %}
     <p class="ferry-caption ferry-review" data-odpt-until="{{ c.notice.until }}">{{ "朝" if c.hour < 12 else "昼" }}　{{ c.notice.status }}（東海汽船・{{ c.notice.issued.strftime("%m/%d %H:%M") }} 配信）</p>
@@ -64,11 +64,11 @@
     <h5>スコアの根拠</h5>
     {% if island.slug == "miyake" %}
       <p>朝・昼ともに三宅島沖5時の波高、往復5地点の最大波高 {{ n(d.peak," m") }}、八丈島沖9時の海面気圧 {{ n(d.pressure," hPa",1) }} を使います。14時の波高は最大波高に含まれます。</p>
-      {% if d.lead == 0 and (d.calls[0].method or d.calls[1].method) %}
+      {% if d.forecast_lead == 0 and (d.calls[0].method or d.calls[1].method) %}
       <p>基本モデルに加え、夜間の最大波高（22〜翌5時、{{ n(d.night_peak," m") }}）から朝までの変化、朝から昼の変化をそれぞれ使う計3モデルを比較します。計算できた中で欠航リスクが最も高いものを採用します。</p>
       <p class="ferry-caption">採用モデル　朝 {{ d.calls[0].method or "保留" }} ／ 昼 {{ d.calls[1].method or "保留" }}</p>
       {% endif %}
-    {% elif d.lead == 0 %}
+    {% elif d.forecast_lead == 0 %}
       <p>朝は6時、昼は13時の波高・波周期・波の来る方位から、それぞれの寄港の目安を計算します。</p>
       {% if d.calls[1].method %}<p>昼は朝からの波の変化も考慮します。昼の波高が2 m未満で朝より低く、波向の差が15°以内なら、基本モデルと波の変化を考慮したモデルの欠航推定値を平均します。</p>
       <p class="ferry-caption">昼の判定　{{ d.calls[1].method }}</p>{% endif %}
@@ -184,7 +184,7 @@
     {% for d in island.days[3:] %}
     <details class="week-day">
       <summary class="week-grid">
-        <time datetime="{{ d.arr }}">{{ d.date[:5] }}<small>{{ d.date[5:] }}{% if d.lead >= 5 %}<sup class="stop-long" aria-label="長期予報">※</sup>{% endif %}</small></time>
+        <time datetime="{{ d.arr }}">{{ d.date[:5] }}<small>{{ d.date[5:] }}{% if d.forecast_lead >= 5 %}<sup class="stop-long" aria-label="長期予報">※</sup>{% endif %}</small></time>
         {% for c in d.calls %}<span><span class="visually-hidden">{{ "朝" if loop.first else "昼" }}の目安 </span>{{ score(c) }}</span>{% endfor %}
         {% for c in d.calls %}<span class="ferry-wave"><span class="visually-hidden">{{ "朝" if loop.first else "昼" }}の波高 </span>{{ n(c.wave, "") }}<span class="visually-hidden"> メートル</span></span>{% endfor %}
         <span class="week-toggle"><span class="week-toggle__word">根拠</span><i aria-hidden="true"></i></span>

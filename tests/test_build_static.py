@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -73,6 +74,7 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert home.index('class="analysis-links"') < home.index("大型客船はこちら") < home.index("<footer>")
     ferry = (tmp_path / "38" / "index.html").read_text()
     assert "海況予報を取得できませんでした" in ferry
+    assert json.loads((tmp_path / "build-manifest.json").read_text())["ferry_refresh_needed"]
     url = "https://toyo1621.github.io/8jo-flight-forecast-bot/38/"
     assert f'<link rel="canonical" href="{url}">' in ferry
     assert "BreadcrumbList" in ferry

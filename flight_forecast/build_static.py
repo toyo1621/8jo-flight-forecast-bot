@@ -750,9 +750,12 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         "snapshot_ids": sorted({row["snapshot_id"] for row in snapshot_rows}),
         "forecast_day_count": len(days),
         "forecast_quality": quality,
+        "ferry_refresh_needed": 'data-ferry-refresh="needed"' in ferry_html,
         "current_date_page_count": len(rendered_date_pages),
         "archive_page_count": len(rendered_archive_pages),
     }
+    if live_build and manifest["ferry_refresh_needed"]:
+        print("::warning::三御八航路の新しい海況予報を取得できません。次の予備実行で再確認します。")
     (output_dir / "build-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",

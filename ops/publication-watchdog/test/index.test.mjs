@@ -139,6 +139,34 @@ test("reports token/rate errors and supports dispatch responses with an ID", asy
   assert.equal(result.dispatchedRunId, 987);
 });
 
+test("scheduled backup retries a marine outage only on the matching live build", async () => {
+  for (const [manifest, due] of [
+    [{ artifact_id: "live", ferry_refresh_needed: true }, true],
+    [{ artifact_id: "old", ferry_refresh_needed: true }, false],
+    [{ artifact_id: "live", ferry_refresh_needed: false }, false],
+    [{ artifact_id: "live" }, false],
+    [null, false],
+  ]) {
+    const paths = [];
+    const get = async (url, options) => {
+      paths.push(new URL(url).pathname);
+      assert.equal(options.headers.Authorization, undefined);
+      if (paths.length === 1) return Response.json({ ...feed(now), artifact_id: "live" });
+      if (!manifest) throw new Error("CDN timeout");
+      return Response.json(manifest);
+    };
+    const result = await publicationDue(now, get, "", { checkFerry: true });
+    assert.equal(result.due, due);
+    assert.equal(Boolean(result.ferryRetry), due);
+    assert.deepEqual(paths, [
+      "/8jo-flight-forecast-bot/api/v1/forecast.json", "/8jo-flight-forecast-bot/build-manifest.json",
+    ]);
+    paths.length = 0;
+    assert.equal((await publicationDue(now, get)).due, false);
+    assert.equal(paths.length, 1);
+  }
+});
+
 test("migration checks the paired ferry publication without GitHub credentials", async () => {
   for (const phase of ["ferry", "both"]) {
     for (const id of ["same", "old"]) {
