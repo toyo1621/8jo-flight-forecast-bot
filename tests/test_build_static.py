@@ -85,13 +85,19 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert "ECMWF Open Data" in trends and "モデルの学習に使った" not in trends
     assert "3便未満" in trends and "3〜19便" in trends
     assert 'href="../"' in trends and 'href="../../static/ferry/trends.css?' in trends
-    for section, columns, right_label in (("pressure", 5, "1020<span>hPa以上"), ("period", 4, "8<span>秒以上")):
+    for section in ("direction", "previous", "monthly"):
+        assert f'href="trends/#{section}"' in ferry
+        assert f'href="#{section}"' in trends and f'id="{section}"' in trends
+    for section, columns, right_label in (
+        ("pressure", 5, "1020<span>hPa以上</span>"), ("period", 4, "8<span>秒以上</span>"),
+        ("direction", 5, "西〜北"), ("previous", 3, "前日欠航"),
+    ):
         overview, detail = trends.split(f'id="{section}"', 1)[1].split("</section>", 1)[0].split("<details")
-        assert overview.count('scope="row"') == 7
+        assert overview.split("<tfoot>")[0].count('scope="row"') == 7
         assert detail.count('scope="row"') == 14
         for table, lowest in ((overview, "1.5未満"), (detail, "1.0未満")):
             assert table.count('scope="col"') == columns
-            assert f'<th scope="col">{right_label}</span></th>' in table
+            assert f'<th scope="col">{right_label}</th>' in table
             labels = [r.split("</strong>", 1)[0] for r in table.split('<th scope="row"><strong>')[1:]]
             assert labels[0] == "4.0以上" and labels[-1] == lowest
             lower_bounds = [float(label.split("〜")[0]) for label in labels[1:-1]]
@@ -107,6 +113,12 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
         item = comparison.split(f"<dt>{band}</dt>", 1)[1].split("</dd>", 1)[0]
         assert f"<strong>{rate}%</strong>" in item and f"<small>{count}便</small>" in item
     assert "波周期が長いほど欠航率が上がるとは限りません" in comparison
+    assert "66便中22便が八重根港" in trends and "104便中0便が八重根港" in trends
+    assert "前日も記録がある931便" in trends and "計88回" in trends
+    assert "89/764便" in trends and "79/167便" in trends
+    months = trends.split('id="monthly"', 1)[1].split("</section>", 1)[0]
+    assert months.count('scope="row"') == 12
+    assert "6/93便" in months and "24/93便" in months
     sitemap = (tmp_path / "sitemap.xml").read_text()
     assert sitemap.count(f"<loc>{url}</loc>") == 1
     assert sitemap.count(f"<loc>{url}trends/</loc>") == 1
