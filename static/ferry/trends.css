@@ -1,7 +1,7 @@
 /* Keep the aircraft history palette and disclosure controls. */
 .ferry-trends .page-nav { margin-bottom: 20px; }
 .ferry-trends .forecast-index-links { margin-top: 16px; }
-.ferry-trends .forecast-index-links a { padding: 10px 14px; font-size: .82rem; }
+.ferry-trends .forecast-index-links a { padding: 10px 14px; font-size: .82rem; text-align: center; }
 .ferry-trends .wind-caution { margin: 20px 0; }
 .ferry-trends .wind-matrix { scroll-margin-top: 18px; }
 .ferry-trends .wind-trend-table { min-width: 18rem; font-variant-numeric: tabular-nums; }
@@ -14,6 +14,8 @@
 .ferry-trends .wind-rate--insufficient strong { color: #b1c5d2; font-size: .75rem; font-weight: 500; }
 .ferry-trends .wind-rate small,
 .ferry-trends .wind-trend-table tbody th small { font-size: .7rem; }
+.ferry-trends .wind-trend-table tfoot > tr > * { border-top: 2px solid #47667b; }
+.ferry-trends .wind-trend-table tfoot th { font-size: .78rem; }
 .ferry-trends .wind-rate small span { margin-left: .4em; color: #c2d4df; }
 .ferry-trends .sea-example { margin: 14px 0; font-size: .8rem; line-height: 1.8; }
 .ferry-trends .sea-example strong { color: var(--cyan); }
@@ -28,6 +30,27 @@
 .sea-period strong { display: block; margin: 3px 0 0; color: #effaff; font-size: 1.25rem; }
 .sea-period small span { display: block; }
 .sea-period p { margin: 12px 0 0; color: #e9f7ff; font-size: .77rem; line-height: 1.7; }
+.sea-ports dl { grid-template-columns: repeat(2, 1fr); }
+.sea-ports small { display: block; margin-top: 3px; }
+.sea-runs dl { grid-template-columns: repeat(auto-fit, minmax(50px, 1fr)); row-gap: 10px; }
+.sea-runs strong { font-size: 1.05rem; }
+.sea-months {
+  width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 7px; background: rgba(7, 28, 44, .8);
+  font-variant-numeric: tabular-nums; font-size: .8rem;
+}
+.sea-months th, .sea-months td { padding: 9px 12px; text-align: right; white-space: nowrap; }
+.sea-months th:first-child { text-align: center; background: #0c2b40; }
+.sea-months thead th { background: #10354e; color: #dff5ff; font-size: .74rem; }
+.sea-months thead th:nth-child(2) { width: 100%; }
+.sea-months tbody > tr > * { border-top: 1px solid var(--line); }
+.sea-months tbody td:last-child { color: #c2d4df; }
+.sea-scale { display: flex; justify-content: space-between; color: var(--cyan); }
+.sea-track { position: relative; background: #1a394d; border-radius: 2px; }
+.sea-track::after { content: ""; position: absolute; left: var(--overall); inset-block: -3px; width: 1px; background: #fff; }
+.sea-bar { height: 10px; border-radius: 2px; background: var(--cyan); }
+.sea-bar--medium { background: #f1bd69; }
+.sea-bar--high { background: #ff967d; }
 .ferry-trends footer a { color: #b7e8ff; text-underline-offset: 3px; }
 
 @media (max-width: 960px) {
@@ -36,6 +59,9 @@
 
 @media (max-width: 720px) {
   .ferry-trends { padding-top: 22px; }
+  .ferry-trends .forecast-index-links { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  .ferry-trends .forecast-index-links a { grid-column: span 2; padding: 11px 0; font-size: clamp(.66rem, 3.1vw, .8rem); }
+  .ferry-trends .forecast-index-links a:nth-child(n+4) { grid-column: span 3; }
   .ferry-trends .header { padding-top: 0; }
   .ferry-trends .header h1 { font-size: clamp(1.45rem, 7vw, 1.8rem); }
   .ferry-trends .wind-matrix-heading { grid-template-columns: 1fr; gap: 6px; }
@@ -52,4 +78,9 @@
   .ferry-trends .wind-trend-table tbody th small { font-size: .64rem; }
   .ferry-trends .wind-rate small span { display: block; margin-left: 0; }
   .ferry-trends .wind-matrix + .wind-matrix { margin-top: 38px; }
+  .sea-runs, .sea-ports { padding-inline: 10px; }
+  .sea-runs dt, .sea-ports small { font-size: .68rem; }
+  .sea-runs strong { font-size: .96rem; }
+  .sea-months, .sea-months thead th { font-size: .72rem; }
+  .sea-months th, .sea-months td { padding: 8px 6px; }
 }

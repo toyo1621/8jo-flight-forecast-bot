@@ -651,7 +651,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         sea_history = build_ferry_cancellation_summary()
         sea_description = (
             f"東京・竹芝発、八丈島着の大型客船{sea_history['sample_count']}便の寄港実績を、"
-            "八丈島沖の波高と海面気圧、波高と波周期の組み合わせで集計。各条件の欠航割合と便数を掲載しています。"
+            "波高と海面気圧・波周期・波向・前日の運航状況で比較。底土港と八重根港の寄港実績、連続欠航の日数、月別の欠航率も掲載しています。"
         )
         trends_html = render_template(
             "ferry/trends.html",
