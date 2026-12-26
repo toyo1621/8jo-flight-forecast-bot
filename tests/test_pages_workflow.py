@@ -87,3 +87,13 @@ def test_publication_confirmation_can_be_retried_without_redeploying():
     assert "python -m flight_forecast.publish_prediction_snapshots" in workflow
     assert "actions/deploy-pages" not in workflow
     assert "pages: write" not in workflow
+
+
+def test_pages_retry_selects_only_the_build_attempt_even_on_deploy_only_retry():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    name = "github-pages-${{ github.run_attempt }}"
+    assert f"pages_artifact: {name}" in workflow
+    upload = workflow.split("name: Upload Pages artifact", 1)[1].split("  deploy:", 1)[0]
+    assert f"name: {name}" in upload
+    deploy = workflow.split("name: Deploy to GitHub Pages", 1)[1].split("      - name:", 1)[0]
+    assert "artifact_name: ${{ needs.build.outputs.pages_artifact }}" in deploy

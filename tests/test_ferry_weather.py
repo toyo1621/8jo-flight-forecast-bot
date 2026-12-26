@@ -187,7 +187,7 @@ def test_temporary_handshake_timeout_recovers_without_restarting_other_feeds(
     assert trips[0]["points"][0]["u"] == 0.75
     calls = client.get.call_args_list
     assert len(calls) == 6 and calls[where] == calls[where + 1]
-    assert calls[where].kwargs["timeout"] == (8, 10)
+    assert calls[where].kwargs["timeout"] == (8 if phase == "extras" else 15, 10)
 
 
 def test_persistent_weather_timeout_stops_after_three_attempts(forecasts, monkeypatch):

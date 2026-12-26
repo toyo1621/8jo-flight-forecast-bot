@@ -49,7 +49,7 @@ def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high
 
 
-def _sites(client, url, locations, times, *, tolerance=0.08, **query):
+def _sites(client, url, locations, times, *, tolerance=0.08, connect_timeout=8, **query):
     params = {
         "latitude": ",".join(str(lat) for lat, _ in locations),
         "longitude": ",".join(str(lon) for _, lon in locations),
@@ -58,7 +58,7 @@ def _sites(client, url, locations, times, *, tolerance=0.08, **query):
         "timezone": "Asia/Tokyo",
     }
     # The connection timeout covers TLS handshakes on GitHub-hosted runners.
-    response = request_with_retries(client.get, url, params, timeout=(8, 10))
+    response = request_with_retries(client.get, url, params, timeout=(connect_timeout, 10))
     payload = response.json()
     sites = [payload] if isinstance(payload, dict) else payload
     if not isinstance(sites, list) or len(sites) != len(locations):
@@ -220,6 +220,7 @@ def _fetch(today, client, allow_partial):
         MARINE,
         OFFSHORE,
         times,
+        connect_timeout=15,
         models="ecmwf_wam",
         hourly=",".join(k for k, _ in WAVES.values()),
         cell_selection="sea",
@@ -229,6 +230,7 @@ def _fetch(today, client, allow_partial):
         FORECAST,
         [HACHIJO],
         times,
+        connect_timeout=15,
         models=",".join(PRESSURE_SOURCES),
         hourly="pressure_msl",
     )
