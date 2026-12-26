@@ -29,11 +29,22 @@ def test_split_publication(phase, tmp_path):
     identity = json.loads((flight / "build-manifest.json").read_text())["artifact_id"]
     assert identity == json.loads((ship / "build-manifest.json").read_text())["artifact_id"]
     assert f'name="forecast-artifact-id" content="{identity}"' in board
+    trends = (ship / "trends/index.html").read_text()
+    original = (flight / "38/trends/index.html").read_text()
+    assert f'rel="canonical" href="{canonical}trends/"' in trends
+    assert 'href="trends/"' in board and 'href="../"' in trends
+    assert 'href="/static/ferry/trends.css?' in trends and (ship / "static/ferry/trends.css").is_file()
+    assert 'href="/static/styles.css?' in trends and (ship / "static/styles.css").is_file()
     if phase == "preview":
+        assert "noindex" in trends and "noindex" not in original
+        assert 'id="pressure"' in original and 'id="period"' in original
+        assert LEGACY + "38/trends/" in (flight / "sitemap.xml").read_text()
         assert "noindex" in board and not (ship / "sitemap.xml").exists()
         assert 'id="ferry-app"' in (flight / "38/index.html").read_text()
         assert LEGACY + "38/" in (flight / "sitemap.xml").read_text()
         return
+    assert "noindex" not in trends and FERRY + "trends/" in (ship / "sitemap.xml").read_text()
+    assert f'location.replace("{FERRY}trends/" + location.search + location.hash)' in original
     for path in ("38", "ferry"):
         redirect = (flight / path / "index.html").read_text()
         assert f'location.replace("{FERRY}" + location.search + location.hash)' in redirect

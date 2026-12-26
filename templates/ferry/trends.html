@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="{{ description }}">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="{{ page_url }}">
+  <title>八丈島着の大型客船の欠航傾向｜波高・海面気圧・波周期｜三御八航路</title>
+  <script type="application/ld+json">{{ structured_data|tojson }}</script>
+  <link rel="stylesheet" href="../../static/styles.css?v=20261226-wind-directions">
+  <link rel="stylesheet" href="../../static/ferry/trends.css?v=1">
+</head>
+<body>
+<main class="container container--minimal wind-page ferry-trends">
+  <header class="header header--minimal">
+    <p class="page-nav"><a href="../">三御八航路の運航目安へ戻る</a></p>
+    <p class="about-label" lang="en">FERRY HISTORY</p>
+    <h1>データから見る欠航傾向</h1>
+    <p class="lead">東京・竹芝発、八丈島着の大型客船が対象です。同じ波高でも、海面気圧や波周期によって欠航した割合がどう違うかを比較できます。</p>
+    <nav class="forecast-index-links" aria-label="条件別の表">
+      <a href="#pressure">波高 × 海面気圧</a>
+      <a href="#period">波高 × 波周期</a>
+    </nav>
+  </header>
+  <section class="wind-summary" aria-labelledby="sample-title">
+    <h2 id="sample-title">集計対象</h2>
+    <p><strong>{{ summary.sample_count }}便</strong>（運航{{ summary.operated_count }}便・欠航{{ summary.cancelled_count }}便）　欠航率 <strong>{{ summary.rate }}%</strong></p>
+    <p>八丈島への到着予定日　{{ summary.first_date|replace('-', '/') }}〜{{ summary.last_date|replace('-', '/') }}</p>
+    <p>竹芝出港前に出ていた、到着予定日の午前9時（日本時間）の予報を使いました。波高は八丈島沖の有義波高です。</p>
+  </section>
+  <aside class="wind-caution" aria-label="数値の注意点">
+    <strong>表の数値は、過去にその条件で欠航した便の割合です。</strong>
+    <p>欠航理由は問いません。航路途中の海況や風など、表以外の条件も影響します。将来の欠航確率や東海汽船の運航基準を示すものではありません。</p>
+  </aside>
+  <section class="wind-reading" aria-labelledby="legend-title">
+    <h2 id="legend-title">表の見方</h2>
+    <ul>
+      <li><span class="wind-key wind-key--low"></span>10%未満</li>
+      <li><span class="wind-key wind-key--medium"></span>10%以上30%未満</li>
+      <li><span class="wind-key wind-key--high"></span>30%以上</li>
+      <li><span class="wind-key wind-key--insufficient"></span>{{ summary.minimum_sample }}便未満</li>
+    </ul>
+    <p>各欄の下段は「欠航便数／対象便数」です。{{ summary.minimum_sample }}便未満は「データ不足」として割合を表示せず、{{ summary.minimum_sample }}〜{{ summary.limited_sample - 1 }}便には「少数」と添えています。区間は下限を含み、上限を含みません。例えば「2.0〜2.5」は2.0m以上2.5m未満です。</p>
+  </section>
+
+  {% macro table(rows, columns, measure, unit, step) -%}
+    <div class="wind-table-wrap" role="region" aria-label="波高と{{ measure }}別の欠航割合（波高{{ step }}m刻み）" tabindex="0">
+      <table class="wind-trend-table">
+        <caption class="visually-hidden">八丈島着の欠航割合。縦は有義波高（m）、横は{{ measure }}（{{ unit }}）。下段は欠航便数／対象便数。</caption>
+        <thead><tr>
+          <th scope="col">波高 <span>m</span></th>
+          {% for label in columns %}<th scope="col">{{ label }}<span>{{ unit }}</span></th>{% endfor %}
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr>
+            <th scope="row"><strong>{{ row.label }}</strong><small>計{{ row.sample_count }}便</small></th>
+            {% for cell in row.cells %}
+            <td class="wind-rate wind-rate--{{ cell.tone }}">
+              <strong>{% if cell.evidence == "insufficient" %}データ不足{% else %}{{ cell.rate }}%{% endif %}</strong>
+              <small>{{ cell.cancelled_count }}/{{ cell.sample_count }}便{% if cell.evidence == "limited" %}<span>少数</span>{% endif %}</small>
+            </td>
+            {% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {%- endmacro %}
+
+  {% macro matrix(key, title, measure, unit, note) -%}
+    {% set data = summary[key] %}
+    <section class="wind-matrix" id="{{ key }}" aria-labelledby="{{ key }}-title">
+      <div class="wind-matrix-heading">
+        <div><p class="about-label" lang="en">{{ title }}</p><h2 id="{{ key }}-title">波高 × {{ measure }}</h2></div>
+        <p>{{ note }}</p>
+      </div>
+      {{ table(data.rows, data.columns, measure, unit, "0.5") }}
+      {% set low = data.example.cells[0] %}
+      {% set high = data.example.cells[-1] %}
+      {% if low.sample_count >= summary.minimum_sample and high.sample_count >= summary.minimum_sample %}
+        <p class="sea-example"><strong>波高{{ data.example.label }}mの例</strong>　{{ measure }}が{{ data.edges[0] }}{{ unit }}未満では{{ low.sample_count }}便中{{ low.cancelled_count }}便が欠航し、{{ data.edges[-1] }}{{ unit }}以上では{% if high.cancelled_count %}{{ high.sample_count }}便中{{ high.cancelled_count }}便が欠航しました。{% else %}{{ high.sample_count }}便すべてが運航しました。{% endif %}</p>
+      {% endif %}
+      <details class="wind-detail">
+        <summary>
+          <span class="visually-hidden">{{ measure }}　</span>
+          <span class="wind-detail-open">波高を0.25m刻みでみる</span>
+          <span class="wind-detail-close">0.25m刻みの表を閉じる</span>
+        </summary>
+        {{ table(data.detail, data.columns, measure, unit, "0.25") }}
+      </details>
+    </section>
+  {%- endmacro %}
+
+  {{ matrix("pressure", "SEA LEVEL PRESSURE", "海面気圧", "hPa", "八丈島の海面気圧は左から右へ高くなります。同じ行を横にたどると、波高が同じ範囲の便を比較できます。") }}
+  {{ matrix("period", "WAVE PERIOD", "波周期", "秒", "波周期は、波の山が通ってから次の山が来るまでの時間です。右の列ほど、八丈島沖で波の山が来る間隔が長くなります。") }}
+
+  <section class="wind-reading" aria-labelledby="limits-title">
+    <h2 id="limits-title">運航参考スコアとの違い</h2>
+    <p>二つの表は、モデルの学習に使った同じ{{ summary.sample_count }}便を別々に集計したものです。運航参考スコアは途中の島の波や復路の海況なども考慮します。表の割合を掛け合わせたり、スコアに追加したりはしていません。</p>
+    <p><a href="../">三御八航路の運航目安へ戻る</a>　<a href="https://www.tokaikisen.co.jp/schedule/#Hachijojima" rel="noreferrer">東海汽船の運航状況</a></p>
+  </section>
+  <footer>
+    <p>寄港実績　「東京諸島の運航記録」をもとに集計<br>
+    気象・海況予報　気象庁・ECMWF（<a href="https://open-meteo.com/" rel="noreferrer">Open-Meteo</a> 経由、<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>、加工）</p>
+  </footer>
+</main>
+</body></html>

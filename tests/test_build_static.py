@@ -76,8 +76,23 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     url = "https://toyo1621.github.io/8jo-flight-forecast-bot/38/"
     assert f'<link rel="canonical" href="{url}">' in ferry
     assert "BreadcrumbList" in ferry
+    assert 'href="trends/"' in ferry and 'href="trends/#period"' in ferry
+    trends = (tmp_path / "38/trends/index.html").read_text()
+    assert f'<link rel="canonical" href="{url}trends/">' in trends
+    assert "2025-11-18/2026-11-29" in trends and "BreadcrumbList" in trends
+    assert "371便" in trends and "欠航86便" in trends and "23.2%" in trends
+    assert "3便未満" in trends and "3〜19便" in trends
+    assert 'href="../"' in trends and 'href="../../static/ferry/trends.css?' in trends
+    for section in ("pressure", "period"):
+        overview, detail = trends.split(f'id="{section}"', 1)[1].split("</section>", 1)[0].split("<details")
+        assert overview.count('scope="row"') == 7
+        assert detail.count('scope="row"') == 14
+        assert "波高を0.25m刻みでみる" in detail
+    assert "<strong>データ不足</strong>" in trends
+    assert "<strong>58.8%</strong>" in trends and "<strong>40.9%</strong>" in trends
     sitemap = (tmp_path / "sitemap.xml").read_text()
     assert sitemap.count(f"<loc>{url}</loc>") == 1
+    assert sitemap.count(f"<loc>{url}trends/</loc>") == 1
     assert "/ferry/" not in sitemap
     legacy = (tmp_path / "ferry" / "index.html").read_text()
     assert f'<link rel="canonical" href="{url}">' in legacy

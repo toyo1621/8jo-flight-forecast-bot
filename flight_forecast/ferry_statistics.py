@@ -1,0 +1,90 @@
+"""Historic cancellations for Tokyo to Hachijo, using the local 09:00 JST forecasts."""
+
+import itertools
+from bisect import bisect_right
+from math import isfinite
+
+from flight_forecast.ferry_history import _training_rows
+from flight_forecast.wind_statistics import (
+    LIMITED_SAMPLE,
+    MINIMUM_PUBLIC_SAMPLE,
+    _finalize_cell,
+)
+
+# Lower bounds are inclusive. Keep the tails together where records are scarce.
+WAVE_HEIGHTS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
+FINE_HEIGHTS = tuple(i / 4 for i in range(4, 17))
+PRESSURES = (1010, 1015, 1020)
+PERIODS = (7, 8, 9)
+
+
+def _labels(edges):
+    return [
+        f"{edges[0]}未満",
+        *(f"{left}〜{right}" for left, right in itertools.pairwise(edges)),
+        f"{edges[-1]}以上",
+    ]
+
+
+def _matrix(records, key, edges, heights):
+    rows = [
+        {
+            "label": label,
+            "sample_count": 0,
+            "cells": [{"sample_count": 0, "cancelled_count": 0} for _ in range(len(edges) + 1)],
+        }
+        for label in _labels(heights)
+    ]
+    for record in records:
+        row = rows[bisect_right(heights, record["hachijo_m"])]
+        cell = row["cells"][bisect_right(edges, record[key])]
+        row["sample_count"] += 1
+        cell["sample_count"] += 1
+        cell["cancelled_count"] += record["cancel"]
+    for row in rows:
+        for cell in row["cells"]:
+            _finalize_cell(cell, MINIMUM_PUBLIC_SAMPLE)
+    return rows
+
+
+def _measure(records, key, edges):
+    rows = _matrix(records, key, edges, WAVE_HEIGHTS)
+    return {
+        "columns": _labels(edges),
+        "edges": edges,
+        "rows": rows,
+        "detail": _matrix(records, key, edges, FINE_HEIGHTS),
+        "example": rows[WAVE_HEIGHTS.index(2.0) + 1],
+    }
+
+
+def build_ferry_cancellation_summary():
+    """Share the fitted sample across both tables, without accessing live services."""
+    records = _training_rows()
+    dates = [record["arr"] for record in records]
+    if (
+        not records
+        or len(set(dates)) != len(records)
+        or any(
+            row["cancel"] not in (0, 1)
+            or not all(isfinite(row[k]) for k in ("hachijo_m", "hachijo_s", "hachijo_msl_hpa"))
+            or row["hachijo_m"] < 0
+            or row["hachijo_s"] <= 0
+            or row["hachijo_msl_hpa"] <= 0
+            for row in records
+        )
+    ):
+        raise ValueError("Invalid Hachijo ferry history")
+    cancelled = sum(record["cancel"] for record in records)
+    return {
+        "first_date": min(dates),
+        "last_date": max(dates),
+        "sample_count": len(records),
+        "cancelled_count": cancelled,
+        "operated_count": len(records) - cancelled,
+        "rate": round(cancelled * 100 / len(records), 1),
+        "minimum_sample": MINIMUM_PUBLIC_SAMPLE,
+        "limited_sample": LIMITED_SAMPLE,
+        "pressure": _measure(records, "hachijo_msl_hpa", PRESSURES),
+        "period": _measure(records, "hachijo_s", PERIODS),
+    }
