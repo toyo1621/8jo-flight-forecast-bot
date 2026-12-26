@@ -1,0 +1,31 @@
+name: Single flight replay for gust timing and cancellation history
+
+on:
+  push:
+    branches: ['verify/north-history-20261226']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evaluate:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '85658cfc032327b76e88349261ef89f784de0433' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies
+        run: python -m pip install --quiet -r requirements.txt -c requirements.lock
+      - name: Authenticate via the existing evaluation identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Read existing outcomes and snapshots, print aggregate metrics only
+        run: python verify_north.py
