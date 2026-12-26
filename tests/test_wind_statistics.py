@@ -1,3 +1,5 @@
+import pytest
+
 from flight_forecast.wind_statistics import (
     build_wind_cancellation_summary,
     direction_index,
@@ -70,27 +72,21 @@ def test_seven_bands_assign_exact_boundaries_once_per_measure():
         assert [cell["cancelled_count"] for cell in cells] == [1, 1, 1, 1, 1, 1, 0]
 
 
-def test_summary_hides_rates_as_insufficient_below_public_sample_minimum():
-    summary = build_wind_cancellation_summary([row(status="欠航")] * 4)
-    cell = summary["rows"][8]["speed_cells"][1]
-
-    assert cell["rate"] == 100.0
-    assert cell["evidence"] == "insufficient"
-    assert cell["tone"] == "insufficient"
-
-
-def test_summary_publishes_rate_at_five_samples():
-    summary = build_wind_cancellation_summary(
-        [row(status="欠航"), row(), row(), row(), row()]
-    )
+@pytest.mark.parametrize(
+    ("count", "evidence"),
+    [(1, "insufficient"), (2, "insufficient"), (3, "limited"), (4, "limited"),
+     (19, "limited"), (20, "available")],
+)
+def test_wind_rate_boundaries_for_average_and_gust(count, evidence):
+    summary = build_wind_cancellation_summary([row(status="欠航")] + [row()] * (count - 1))
     south = summary["rows"][8]
-    cell = south["speed_cells"][1]
-
     assert south["center_degrees_label"] == "180"
     assert summary["rows"][1]["center_degrees_label"] == "22.5"
-    assert cell["sample_count"] == 5
-    assert cell["rate"] == 20.0
-    assert cell["evidence"] == "limited"
+    for cell in (south["speed_cells"][1], south["gust_cells"][2]):
+        assert cell["sample_count"] == count
+        assert cell["rate"] == round(100 / count, 1)
+        assert cell["evidence"] == evidence
+        assert (cell["tone"] == "insufficient") == (count < 3)
 
 
 def test_summary_excludes_invalid_weather_and_unknown_statuses():

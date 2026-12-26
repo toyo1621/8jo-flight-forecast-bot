@@ -47,7 +47,7 @@ GUST_BANDS = (
     ("25-plus", "25m/s以上", 25.0, None),
 )
 
-MINIMUM_PUBLIC_SAMPLE = 5
+MINIMUM_PUBLIC_SAMPLE = 3
 LIMITED_SAMPLE = 20
 
 
@@ -193,6 +193,7 @@ def build_wind_cancellation_summary(history, minimum_sample=MINIMUM_PUBLIC_SAMPL
         "first_date": min(included_dates) if included_dates else None,
         "last_date": max(included_dates) if included_dates else None,
         "minimum_sample": minimum_sample,
+        "limited_sample": LIMITED_SAMPLE,
         "excluded_count": input_count - included_count,
         "well_sampled_directions": sorted(
             (row for row in rows if row["sample_count"] >= LIMITED_SAMPLE),
