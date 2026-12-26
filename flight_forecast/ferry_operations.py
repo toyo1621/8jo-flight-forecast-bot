@@ -5,6 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 
 import requests
@@ -35,6 +36,7 @@ class Operation:
     issued: datetime
     port: str = ""
     event: str = ""
+    verified_at: datetime | None = None
 
 
 class _Board(HTMLParser):
@@ -116,7 +118,23 @@ def _hachijo_return_elapsed(clock, note, now):
     return now >= departure + timedelta(minutes=30)
 
 
-def _resolve(row, now):
+def _conditional_return(note):
+    """Extract a stated morning turnaround, never infer a result for the 2400."""
+    match = re.fullmatch(
+        r"(?:出航いたしますが、海上・港内状況等により接岸できない場合があります。)?"
+        r"就航できた場合、\s*" + _CLOCK + r"頃到着予定、"
+        r"(?:お客様の乗降作業完了次第、)?\s*" + _CLOCK + r"頃\s*東京に向けて出[航港]予定。?",
+        _DEPARTURE.sub("", note).strip(),
+    )
+    if not match:
+        return ""
+    ah, am, dh, dm = map(int, match.groups())
+    if (3, 0) <= (ah, am) < (dh, dm) < (12, 0):
+        return f"接岸できれば{dh:02d}:{dm:02d}頃に東京へ折り返し予定"
+    return ""
+
+
+def _resolve(row, now, revalidated):
     section, title, caption, cells, icon = row
     island, name, scheduled, ports = _ISLANDS[section]
     match = re.fullmatch(
@@ -177,8 +195,11 @@ def _resolve(row, now):
                 )
         return key, None
     port = port if port in ports else ""
+    past = arrival == now.date() and now.strftime("%H:%M") >= scheduled
+    # The operator may keep the same announcement on the board for hours.
+    # Only revalidate explicit inbound decisions before the scheduled call.
+    verified_at = now if revalidated and leg == "am" and not past else None
     if status == "欠航" and icon == "icon--ng":
-        past = arrival == now.date() and now.strftime("%H:%M") >= scheduled
         # Only publish a short, recognized reason from this sailing's own row.
         reason = re.fullmatch(
             r"((?:低気圧(?:の)?(?:通過|接近)(?:に伴う海上不良)?|(?:現地)?海上不良|荒天|強風|高波)のため)[。]?",
@@ -187,6 +208,7 @@ def _resolve(row, now):
         return key, Operation(
             "欠航済み" if past else "欠航発表済み", issued, port,
             reason[1] if reason and arrival > issued.date() else "",
+            verified_at=verified_at,
         )
     # A departure from Takeshiba is not evidence of an island call.
     if (
@@ -235,7 +257,8 @@ def _resolve(row, now):
             and (action == "入港" or leg == "pm" and suffix)
         ):
             return key, Operation("運航済み", issued, port, stamp + " " + action)
-    if now - issued > _MAX_AGE:
+    conditional = not status and icon == "icon--attention"
+    if now - issued > _MAX_AGE and not (conditional and verified_at):
         return key, None
     if status == "就航" and icon == "icon--ok":
         label = "就航予定"
@@ -250,21 +273,23 @@ def _resolve(row, now):
             hour, minute = map(int, decision.groups())
             if issued.replace(hour=hour, minute=minute) > now:
                 event = f"最終決定 {hour:02d}:{minute:02d}"
-    elif not status and icon == "icon--attention":
-        label = "条件付き運航"
+    elif conditional:
+        if leg == "am" and not past and island in ("miyake", "mikura"):
+            event = _conditional_return(note) or event
+        return key, Operation("条件付き運航", issued, port, event, verified_at)
     else:
         return key, None
     return key, Operation(label, issued, port, event)
 
 
-def parse_operations(html, now):
+def parse_operations(html, now, *, revalidated=False):
     now = now.astimezone(JST)
     parser = _Board()
     parser.feed(html)
     parser.close()
     found = {}
     for row in parser.rows:
-        outcome = _resolve(row, now)
+        outcome = _resolve(row, now, revalidated)
         if outcome is not None:
             key, value = outcome
             # Avoid choosing a result from ambiguous duplicate sailings.
@@ -286,6 +311,16 @@ def parse_operations(html, now):
     return {k: v for k, v in found.items() if v}
 
 
+def _fresh_response(headers, now):
+    """Keep the original announcement expiry for cached or undated responses."""
+    try:
+        sent = parsedate_to_datetime(headers.get("Date", ""))
+        age = int(headers.get("Age", 0))
+        return 0 <= age <= 120 and abs(now - sent) <= timedelta(minutes=2)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
 def load_operations(now) -> dict[tuple[str, str, str], Operation]:
     """One bounded, optional request per publication. No credentials or retries."""
     try:
@@ -294,7 +329,7 @@ def load_operations(now) -> dict[tuple[str, str, str], Operation]:
             timeout=(3, 5),
             stream=True,
             allow_redirects=False,
-            headers={"Accept-Encoding": "identity"},
+            headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"},
         ) as response:
             if (
                 response.status_code != 200
@@ -306,7 +341,8 @@ def load_operations(now) -> dict[tuple[str, str, str], Operation]:
                 if len(body) + len(chunk) > _MAX_BYTES:
                     return {}
                 body.extend(chunk)
-        return parse_operations(body.decode("utf-8"), now)
+            revalidated = _fresh_response(response.headers, now)
+        return parse_operations(body.decode("utf-8"), now, revalidated=revalidated)
     except Exception:  # noqa: BLE001 - upstream changes must not block forecast updates.
         logging.getLogger(__name__).warning(
             "東海汽船の寄港実績を確認できませんでした。"

@@ -88,7 +88,12 @@ def _with_operations(report, operations, now):
         if final:
             until = int(datetime.combine(tomorrow, datetime.min.time(), JST).timestamp())
         else:
-            until = int(op.issued.timestamp()) + DISPLAY_LIMIT
+            # Retain the announcement time shown to readers. A successful
+            # recheck of the dated official row can refresh its display window.
+            checked = op.verified_at or op.issued
+            if not op.issued <= checked <= now:
+                continue
+            until = int(checked.timestamp()) + DISPLAY_LIMIT
         if until <= now.timestamp() or op.issued > now:
             continue
         target = notices if island == "hachijo" else calls
