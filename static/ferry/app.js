@@ -146,6 +146,11 @@ if(picker){
   selectIsland(b.dataset.island)
   if(location.hash)history.replaceState(null,'',location.pathname+location.search)
  }
+ for(const link of all('[data-island-link]'))link.onclick=()=>{
+  const tab=choices.find(b=>b.dataset.island===link.dataset.islandLink)
+  tab?.click()
+  tab?.focus()
+ }
  picker.hidden=false
 }
 function route(){
@@ -169,13 +174,17 @@ function dateLabels(){
   for(const el of root.querySelectorAll('[data-odpt-until]')){
    if(now < Number(el.dataset.odptUntil)*1000)continue
    if(el.matches('.ferry-release, .ferry-review'))el.hidden=true
+   else if(el.matches('.arrival-news')){
+    el.className='arrival-news arrival-pending'
+    el.textContent='運航状況は公式でご確認ください'
+   }
    else if(el.matches('.call-state,.port-cancel,.overview-state')){
-    el.classList.remove('arrived','uncertain','cancelled')
+    el.classList.remove('arrived','uncertain','cancelled','port-cancel','arrival-nil')
+    el.removeAttribute('title')
     el.textContent='公式で確認'
    }
    else el.textContent='運航状況は公式でご確認ください'
    el.closest('.forecast-tile--cancelled')?.classList.remove('forecast-tile--cancelled')
-   el.closest('.ferry-today--cancelled')?.classList.remove('ferry-today--cancelled')
    el.removeAttribute('data-odpt-until')
   }
  }

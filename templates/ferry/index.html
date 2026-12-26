@@ -9,7 +9,7 @@
 {% if breadcrumbs %}<script type="application/ld+json">{{ breadcrumbs|tojson }}</script>{% endif %}
 
 <link rel="stylesheet" href="../static/styles.css?v=20261217-week-confidence">
-<link rel="stylesheet" href="../static/ferry/style.css?v=13">
+<link rel="stylesheet" href="../static/ferry/style.css?v=14">
 <noscript><style>.ferry-board .flights{display:block}.ferry-board .forecast-tile{display:block;margin-bottom:1rem}#ferry-app .ferry-board :is(.forecast-tile__detail,.ferry-graph-button){display:none}</style></noscript></head>
 <body class="home-view">
 <main class="container container--home" id="ferry-app">
@@ -45,7 +45,7 @@
     {% if islands %}
     <div data-visible-island="overview" hidden>
       <p><strong>寄港参考スコア</strong>　◎95以上 / 〇75以上 / △35以上 / ×35未満。数値が高いほど寄港しやすいという試算です。判定保留は「保留」、値のない欄は「—」と表示します。</p>
-      <p>日付は各島への寄港予定日です。三宅島・御蔵島は朝の下りと昼の上りを分けて表示します。明日以降の数値を押すと、波高やスコアの根拠を確認できます。</p>
+      <p>日付は各島への寄港予定日です。三宅島・御蔵島は朝の下りと昼の上りを分けて表示します。本日着の島名で各島のタブへ移動します。明日着の島名や、その先の数値を押すと、波高やスコアの根拠を確認できます。</p>
     </div>
     {% endif %}
     {% for island in islands %}
@@ -60,7 +60,7 @@
     <p><strong>計算方法</strong>　三宅島・御蔵島・八丈島の波高と波周期、この3島の往復5地点の最大波高、八丈島の海面気圧から、ロジスティック回帰で欠航の見込みを計算します。到着4〜6日前は、最大波高を往路3地点に絞って学習したモデルとも比較し、欠航リスクが高い方を採用します。（1 − 欠航の推定値）× 100 を計算し、突風補正後に表示の上下限を適用します。根拠欄には、学習時の平均条件での標準点と、波高・波周期・海面気圧による加減点を示します。飛行機とは別のモデルです。</p>
     <p><strong>表示の範囲</strong>　東京発の大型客船が八丈島に寄港できるかを扱います。{% if islands %}三宅島・御蔵島の試算は各島のタブで確認できます。{% endif %}欠航リスクは推定値が20%未満なら低め、20%以上50%未満なら注意、50%以上なら高めと表記します。気圧だけが学習時の最高値を超える場合は、その最高値で計算します。その他の範囲外は判定を保留します。</p>
     <p><strong>運航情報</strong>　東海汽船の運航情報を更新時に確認し、八丈島行きの欠航が発表された便はスコアを非表示にします。天候の調査中はスコアにその旨を添えます。お知らせがない場合も、運航が確定したとは限りません。</p>
-    <p>当日分は前夜の出港前に保存した予報を当日中掲載します。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
+    <p>本日着の欄を開くと、前夜の出港前に保存した予報と根拠を確認できます。欠航時はスコアを表示しません。風浪・うねり・表層海流・波力は参考情報で、スコアには使っていません。</p>
     </div>
     <p><strong>三宅島・御蔵島の運航情報</strong>　東海汽船の発表を島・寄港日・朝昼別に照合し、欠航時は点数を非表示にします。天候調査中は点数を併記します。表示がなくても運航確定ではありません。</p>
     <p><strong>GFS・ECMWFの参考点</strong>　それぞれの波・気圧・突風の予報を同じ計算式に入れた比較用の値です。主スコアはECMWFの波と突風、気象庁の気圧（欠測時などはECMWF）を使います。比較値は主スコアに加算しません。欠測や判定保留は「—」です。</p>
@@ -135,5 +135,5 @@
 {% if ferry %}
 <script id="ferry-data" type="application/json">{{ payload|tojson }}</script>
 {% endif %}
-<script src="../static/ferry/app.js?v=10"></script>
+<script src="../static/ferry/app.js?v=11"></script>
 </body></html>

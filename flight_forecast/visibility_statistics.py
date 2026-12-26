@@ -7,11 +7,9 @@ from flight_forecast.flight_metadata import (
     VALID_STORED_STATUSES,
     normalize_status,
 )
-from flight_forecast.wind_statistics import (
-    LIMITED_SAMPLE,
-    MINIMUM_PUBLIC_SAMPLE,
-    _finalize_cell,
-)
+from flight_forecast.wind_statistics import LIMITED_SAMPLE, _finalize_cell
+
+MINIMUM_PUBLIC_SAMPLE = 5
 
 METRICS = (
     (

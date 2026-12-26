@@ -24,6 +24,7 @@ _ISLANDS = {
     "Mikurashima": ("mikura", "御蔵島", "06:00", ("御蔵島港",)),
     "Hachijojima": ("hachijo", "八丈島", "08:55", ("底土港", "八重根港")),
 }
+ARRIVAL_CLOCKS = {slug: clock for slug, _, clock, _ in _ISLANDS.values()}
 _CLOCK = r"([01]?\d|2[0-3]):([0-5]\d)"
 _DEPARTURE = re.compile(r"(\d{1,2})/(\d{1,2})(?:\(.\))?発便")
 
@@ -178,7 +179,15 @@ def _resolve(row, now):
     port = port if port in ports else ""
     if status == "欠航" and icon == "icon--ng":
         past = arrival == now.date() and now.strftime("%H:%M") >= scheduled
-        return key, Operation("欠航済み" if past else "欠航発表済み", issued, port)
+        # Only publish a short, recognized reason from this sailing's own row.
+        reason = re.fullmatch(
+            r"((?:低気圧(?:の)?(?:通過|接近)(?:に伴う海上不良)?|(?:現地)?海上不良|荒天|強風|高波)のため)[。]?",
+            _DEPARTURE.sub("", note).strip(),
+        )
+        return key, Operation(
+            "欠航済み" if past else "欠航発表済み", issued, port,
+            reason[1] if reason and arrival > issued.date() else "",
+        )
     # A departure from Takeshiba is not evidence of an island call.
     if (
         leg == "am"
@@ -230,6 +239,10 @@ def _resolve(row, now):
         return key, None
     if status == "就航" and icon == "icon--ok":
         label = "就航予定"
+        if leg == "pm":
+            revised = re.match(_CLOCK + r"\s*繰上げ?出[航港]予定", note)
+            if revised and 10 <= int(revised[1]) <= 16:
+                event = f"{int(revised[1]):02d}:{revised[2]} 繰上予定"
     elif status == "天候調査中":
         label = status
         decision = re.search(r"最終決定\s*" + _CLOCK + r"(?!\d)", note)

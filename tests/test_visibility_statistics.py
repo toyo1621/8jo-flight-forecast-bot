@@ -27,6 +27,7 @@ def test_metric_bands_use_independent_denominators_and_hide_small_samples():
     assert visibility["bands"][1]["rate"] == 100.0
     assert visibility["bands"][1]["evidence"] == "insufficient"
     assert visibility["bands"][4]["sample_count"] == 4
+    assert visibility["bands"][4]["evidence"] == "insufficient"
     assert cloud["sample_count"] == 5
     assert cloud["excluded_count"] == 1
     assert cloud["bands"][3]["sample_count"] == 5

@@ -398,7 +398,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
                 "Dataset",
                 "八丈島便の風向・風速別の欠航傾向",
                 WIND_URL,
-                "羽田発八丈島行きANA1891・ANA1893・ANA1895便の保存された運航実績を、16方位の風向、平均風速、最大瞬間風速ごとに集計した資料です。欠航・引き返し件数と対象件数を併記し、5件未満はデータ不足として表示します。風が原因と確認された欠航率や将来の欠航確率ではありません。",
+                f"羽田発八丈島行きANA1891・ANA1893・ANA1895便の保存された運航実績を、16方位の風向、平均風速、最大瞬間風速ごとに集計した資料です。欠航・引き返し件数と対象件数を併記し、{wind_summary['minimum_sample']}件未満はデータ不足として表示します。風が原因と確認された欠航率や将来の欠航確率ではありません。",
                 (("トップ", SITE_URL), ("風向・風速別の欠航傾向", None)),
                 temporalCoverage=(
                     f"{wind_summary['first_date']}/{wind_summary['last_date']}"

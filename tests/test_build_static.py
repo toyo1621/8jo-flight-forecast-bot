@@ -223,6 +223,8 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     assert 'href="../wind/"' in visibility_html
     wind_html = (tmp_path / "wind" / "index.html").read_text(encoding="utf-8")
     assert "風向・風速別の欠航傾向" in wind_html
+    assert "3件未満" in wind_html and "3〜19件" in wind_html
+    assert "5件未満" not in wind_html
     assert "14m/s以上" in wind_html and "25m/s以上" in wind_html
     assert "風が原因と確認された欠航率ではありません" in wind_html
     assert "実績から読み取れること・読み取れないこと" in wind_html
@@ -233,6 +235,7 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     ).group(1))
     dataset = schema["@graph"][0]
     assert len(dataset["description"]) >= 50
+    assert "3件未満" in dataset["description"]
     assert "isPartOf" not in dataset
     assert dataset["creator"]["name"] == "toyo1621"
 

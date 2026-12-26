@@ -213,12 +213,17 @@ def test_results_are_local_and_the_saved_score_is_independent(tmp_path):
     assert published(html) == published(baseline)
     hachijo = html.split('id="arrival-notice"')[1].split("</summary>")[0]
     assert "運航済み" in hachijo and "08:51 入港" in hachijo and "出港前" in hachijo
-    today = html.split('data-overview-today="2026-12-25"')[1].split("</tr>")[0]
+    today = html.split('data-overview-today="2026-12-25"')[1].split("</table>")[0]
     assert today.count("運航済み") == 2
     assert today.count("欠航済み") == 1
     assert today.count("出港未確認") == 2
-    assert today.count('class="call-score') == 4
-    tomorrow = html.split('data-overview-date="2026-12-26"')[1].split("</tr>")[0]
+    assert 'class="call-score' not in today
+    # Today's predictions stay under the individual expandable rows.
+    for slug in ("miyake", "mikura"):
+        saved = html.split(f'id="island-{slug}"')[1].split('class="flights focus-days"')[0]
+        assert "出港前" in saved and "寄港の目安" in saved and "ferry-proof" in saved
+        assert saved.count('class="call-score') == (2 if slug == "miyake" else 1)
+    tomorrow = html.split('data-overview-date="2026-12-26"')[1].split("</table>")[0]
     assert "今夜" in tomorrow and "22:30" in tomorrow
     assert tomorrow.count("天候調査中") == 1 and tomorrow.count("欠航発表済み") == 1
     assert tomorrow.count('class="call-score') == 4
@@ -362,3 +367,56 @@ def test_hachijo_yaene_result_does_not_override_cancellation():
     assert result[HACHIJO].port == "八重根港"
     report = Report(notices={TODAY: Notice(CANCELLED, now, int(now.timestamp()) + 60)})
     assert _with_operations(report, result, now) == report
+
+
+def test_only_verified_local_details_are_used_in_arrival_banners():
+    cancellation = {"origin": "東京発（今晩）発", "status": "欠航", "icon": "ng"}
+    reason = "低気圧通過に伴う海上不良のため"
+    row = board(**cancellation, note=reason)
+    key = TOMORROW, "miyake", "am"
+    assert ops.parse_operations(row, NOW)[key].event == reason
+    other = board(**cancellation, note="別の便について " + reason)
+    assert not ops.parse_operations(other, NOW)[key].event
+    revised = board(
+        title="三宅島発", origin="東京行", clock="13:45", ship=2400,
+        note="13:15繰上げ出航予定 お手続きは 13:00までにお願いします。",
+    )
+    result = ops.parse_operations(revised, NOW)[TODAY, "miyake", "pm"]
+    assert (result.status, result.event) == ("就航予定", "13:15 繰上予定")
+
+
+@pytest.mark.parametrize("status,event", [
+    ("天候調査中", "最終決定 17:00"),
+    ("欠航発表済み", "低気圧通過に伴う海上不良のため"),
+])
+def test_tomorrow_morning_banner_never_applies_to_the_afternoon(status, event):
+    from flight_forecast.ferry import render_ferry
+    from flight_forecast.ferry_odpt import Notice, Report
+    from flight_forecast.web_app import app
+    from tests.test_ferry import weather
+
+    until = int(NOW.timestamp()) + 1200
+    odpt = Report({TOMORROW: Notice(status, NOW, until)}, NOW)
+    operations = {
+        (TOMORROW, slug, "am"): ops.Operation(status, NOW, event=event)
+        for slug in ("miyake", "mikura", "hachijo")
+    }
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=weather(NOW.date())),
+        patch("flight_forecast.ferry.load_report", return_value=odpt),
+    ):
+        page = render_ferry(NOW, "/", operations=operations)
+    overview = page.split(f'data-overview-date="{TOMORROW}"')[1].split("</table>")[0]
+    assert "arrival-news" in overview and status in overview
+    assert f'data-odpt-until="{until}"' in overview
+    assert "昼　予測のみ" in overview
+    for slug, clock in (("miyake", "05:00"), ("mikura", "06:00"), ("hachijo", "08:55")):
+        first = page.split(f'id="island-{slug}"')[1].split("</article>")[0]
+        assert "22:30" in first and clock in first and status in first
+        if status == "天候調査中":
+            assert "最終決定 <b>17:00</b>" in first and "sea-models" in first
+        else:
+            assert event in first
+            assert first.count("sea-models") == (0 if slug == "hachijo" else 1)
+    assert overview.count('class="call-score') == (2 if status == "欠航発表済み" else 5)
