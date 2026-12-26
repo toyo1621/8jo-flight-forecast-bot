@@ -114,3 +114,49 @@ def test_direction_summary_prioritizes_sample_size_not_cancellation_rate():
     )
     assert [r["label"] for r in summary["well_sampled_directions"]] == ["南", "東"]
     assert summary["well_sampled_directions"][0]["rate"] == 0
+
+
+@pytest.mark.parametrize("index", range(8))
+def test_eight_directions_assign_every_boundary_clockwise(index):
+    lower = (index * 45 - 22.5) % 360
+    upper = (lower + 45) % 360
+    assert direction_index(lower, 8) == index
+    assert direction_index(upper - 0.01, 8) == index
+    assert direction_index(upper, 8) == (index + 1) % 8
+
+
+def test_overview_uses_raw_angles_and_counts_each_flight_once_per_table():
+    history = [
+        row(wind_direction=360),
+        row(wind_direction=340),
+        row(wind_direction=22.4, status="欠航"),
+        row(wind_direction=22.5, status="条件付き→引返欠航"),
+        row(wind_direction=361),
+        row(wind_direction=None),
+    ]
+    summary = build_wind_cancellation_summary(iter(history))
+    overview, detail = summary["overview_rows"], summary["rows"]
+    assert [r["label"] for r in overview] == ["北", "北東", "東", "南東", "南", "南西", "西", "北西"]
+    assert [r["center_degrees_label"] for r in overview] == [str(i * 45) for i in range(8)]
+    assert len(detail) == 16 and detail[1]["label"] == "北北東"
+    assert summary["excluded_count"] == 2
+    for key, band in (("speed_cells", 1), ("gust_cells", 2)):
+        # 22.4 and 22.5 degrees share one 16-point sector but split at 8 points.
+        assert detail[1][key][band]["sample_count"] == 2
+        assert detail[1][key][band]["evidence"] == "insufficient"
+        assert overview[0][key][band]["sample_count"] == 3
+        assert overview[0][key][band]["rate"] == 33.3
+        assert overview[0][key][band]["evidence"] == "limited"
+        assert overview[1][key][band]["cancelled_count"] == 1
+        for matrix in (overview, detail):
+            cells = [cell for direction in matrix for cell in direction[key]]
+            assert sum(c["sample_count"] for c in cells) == summary["sample_count"] == 4
+            assert sum(c["cancelled_count"] for c in cells) == summary["cancelled_count"] == 2
+
+
+def test_most_frequent_directions_use_the_eight_direction_overview():
+    summary = build_wind_cancellation_summary(
+        [row(wind_direction=350)] * 12 + [row(wind_direction=20, status="欠航")] * 8
+    )
+    assert summary["well_sampled_directions"] == [summary["overview_rows"][0]]
+    assert summary["well_sampled_directions"][0]["rate"] == 40.0

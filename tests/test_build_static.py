@@ -223,6 +223,16 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     assert 'href="../wind/"' in visibility_html
     wind_html = (tmp_path / "wind" / "index.html").read_text(encoding="utf-8")
     assert "風向・風速別の欠航傾向" in wind_html
+    for measure in ("平均風速", "最大瞬間風速"):
+        matrix = wind_html.split(f"風向×{measure}</h2>", 1)[1].split("</section>", 1)[0]
+        overview, detail = matrix.split('<details class="wind-detail">')
+        assert overview.count('scope="row"') == 8
+        assert "北北東" not in overview
+        assert f"風向8方位と{measure}別の欠航割合" in overview
+        assert "16の風向でみる" in detail.split("</summary>")[0]
+        assert detail.count('scope="row"') == 16
+        assert "北北東" in detail
+        assert f"風向16方位と{measure}別の欠航割合" in detail
     assert "3件未満" in wind_html and "3〜19件" in wind_html
     assert "5件未満" not in wind_html
     assert "14m/s以上" in wind_html and "25m/s以上" in wind_html
@@ -236,6 +246,7 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     dataset = schema["@graph"][0]
     assert len(dataset["description"]) >= 50
     assert "3件未満" in dataset["description"]
+    assert "8方位と16方位" in dataset["description"]
     assert "isPartOf" not in dataset
     assert dataset["creator"]["name"] == "toyo1621"
 

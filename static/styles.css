@@ -753,12 +753,45 @@ footer {
 .wind-caution { margin: 24px 0 46px; padding: 15px 18px; border-left: 3px solid var(--amber); background: rgba(255, 196, 94, .07); }
 .wind-caution > strong { color: #ffd083; font-size: .82rem; }
 .wind-caution p { margin: 7px 0 0; color: #fff; font-size: .75rem; line-height: 1.75; }
+.wind-page .wind-reading + .wind-matrix { margin-top: 36px; }
 .wind-matrix + .wind-matrix { margin-top: 58px; }
 .wind-matrix-heading { display: grid; grid-template-columns: minmax(190px, .45fr) minmax(0, 1fr); gap: 24px; align-items: end; margin-bottom: 16px; }
 .wind-matrix-heading h2 { margin: 4px 0 0; font-size: 1.35rem; }
 .wind-matrix-heading > p { margin: 0; color: #fff; font-size: .75rem; line-height: 1.7; }
 .wind-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; }
 .wind-table-wrap:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.wind-page .wind-trend-table thead th span { color: var(--cyan); white-space: nowrap; }
+.wind-detail { margin-top: 10px; }
+.wind-detail summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid rgba(90, 199, 255, .28);
+  border-radius: 7px;
+  background: rgba(90, 199, 255, .07);
+  color: #a7e2ff;
+  font-size: .86rem;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.wind-detail summary::-webkit-details-marker { display: none; }
+.wind-detail summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.wind-detail[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.wind-detail summary:hover, .wind-detail[open] summary { background: rgba(90, 199, 255, .14); }
+.wind-detail summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.wind-detail:not([open]) .wind-detail-close, .wind-detail[open] .wind-detail-open { display: none; }
+.wind-detail .wind-table-wrap { margin-top: 10px; }
 .wind-trend-table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: fixed; background: rgba(7, 28, 44, .8); }
 .visibility-trend-table { min-width: 0; }
 .wind-trend-table th, .wind-trend-table td { padding: 10px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: center; }
