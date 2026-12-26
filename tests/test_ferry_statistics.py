@@ -29,7 +29,7 @@ def test_hachijo_both_tables_use_every_arrival_once_at_each_resolution():
     assert (result["first_date"], result["last_date"]) == ("2024-06-01", "2026-12-25")
     assert result["excluded_days"] == 3
     assert (result["operated_count"], result["cancelled_count"], result["rate"]) == (767, 168, 18.0)
-    for name, columns in (("pressure", 5), ("period", 4)):
+    for name, columns in (("pressure", 4), ("period", 3)):
         for resolution, count in (("rows", 7), ("detail", 14)):
             rows = result[name][resolution]
             assert len(rows) == count
@@ -38,8 +38,8 @@ def test_hachijo_both_tables_use_every_arrival_once_at_each_resolution():
             assert sum(r["sample_count"] for r in rows) == result["sample_count"] == 935
             assert sum(c["cancelled_count"] for r in rows for c in r["cells"]) == 168
     for name, expected in [
-        ("pressure", [(7, 39), (1, 43), (1, 43), (0, 28), (0, 10)]),
-        ("period", [(2, 65), (6, 57), (0, 20), (1, 21)]),
+        ("pressure", [(7, 39), (1, 43), (1, 43), (0, 38)]),
+        ("period", [(2, 65), (6, 57), (1, 41)]),
     ]:
         example = result[name]["example"]
         assert example["label"] == "2.0〜2.5"
@@ -50,10 +50,39 @@ def test_pressure_bands_include_lower_bound_and_keep_both_tails():
     pressures = (1004.9, 1005, 1009.9, 1010, 1015, 1020, 1025, 1029.6)
     records = [{"hachijo_m": 2, "hachijo_msl_hpa": p, "cancel": 0} for p in pressures]
     result = stats._measure(records, "hachijo_msl_hpa", stats.PRESSURES)
-    assert result["columns"] == [
-        "1010未満", "1010〜1015", "1015〜1020", "1020〜1025", "1025以上",
+    assert result["columns"] == ["1010未満", "1010〜1015", "1015〜1020", "1020以上"]
+    assert [c["sample_count"] for c in result["example"]["cells"]] == [3, 1, 1, 3]
+
+
+def test_low_waves_compare_period_bands_using_pooled_counts():
+    period = stats.build_ferry_cancellation_summary()["period"]
+    assert period["columns"] == ["7未満", "7〜8", "8以上"]
+    assert period["low_wave_limit"] == 2.5
+    low = period["low_waves"]
+    assert low["sample_count"] == 609
+    assert [(c["cancelled_count"], c["sample_count"], c["rate"]) for c in low["cells"]] == [
+        (2, 269, 0.7), (8, 179, 4.5), (2, 161, 1.2),
     ]
-    assert [c["sample_count"] for c in result["example"]["cells"]] == [3, 1, 1, 1, 2]
+
+
+def test_period_boundaries_and_low_wave_cutoff(monkeypatch):
+    records = [
+        {
+            "arr": f"2026-01-{i:02}", "hachijo_m": height, "hachijo_s": period,
+            "hachijo_msl_hpa": 1020, "cancel": 1,
+        }
+        for i, (height, period) in enumerate(
+            [(2.49, 6.99), (2.49, 7), (2.49, 7.99), (2.49, 8), (2.49, 9), (2.5, 10)], 1
+        )
+    ]
+    monkeypatch.setattr(stats, "_statistics_rows", lambda: records)
+    period = stats.build_ferry_cancellation_summary()["period"]
+    low = period["low_waves"]
+    assert low["sample_count"] == 5
+    assert [c["sample_count"] for c in low["cells"]] == [1, 2, 2]
+    assert all(c["evidence"] == "insufficient" for c in low["cells"])
+    for resolution in ("rows", "detail"):
+        assert [sum(r["cells"][i]["sample_count"] for r in period[resolution]) for i in range(3)] == [1, 2, 3]
 
 
 def test_edges_sample_sizes_and_local_measurements(monkeypatch):

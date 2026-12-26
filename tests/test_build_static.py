@@ -85,20 +85,28 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert "ECMWF Open Data" in trends and "モデルの学習に使った" not in trends
     assert "3便未満" in trends and "3〜19便" in trends
     assert 'href="../"' in trends and 'href="../../static/ferry/trends.css?' in trends
-    for section, columns in (("pressure", 6), ("period", 5)):
+    for section, columns, right_label in (("pressure", 5, "1020<span>hPa以上"), ("period", 4, "8<span>秒以上")):
         overview, detail = trends.split(f'id="{section}"', 1)[1].split("</section>", 1)[0].split("<details")
         assert overview.count('scope="row"') == 7
         assert detail.count('scope="row"') == 14
         for table, lowest in ((overview, "1.5未満"), (detail, "1.0未満")):
             assert table.count('scope="col"') == columns
+            assert f'<th scope="col">{right_label}</span></th>' in table
             labels = [r.split("</strong>", 1)[0] for r in table.split('<th scope="row"><strong>')[1:]]
             assert labels[0] == "4.0以上" and labels[-1] == lowest
             lower_bounds = [float(label.split("〜")[0]) for label in labels[1:-1]]
             assert lower_bounds == sorted(lower_bounds, reverse=True)
         assert "波高を0.25m刻みでみる" in detail
     assert "<strong>データ不足</strong>" in trends
-    assert "<strong>4.8%</strong>" in trends and "<strong>17.9%</strong>" in trends
-    assert "1010hPa未満では39便中7便が欠航し、1020〜1025hPaでは28便すべてが運航" in trends
+    assert "<strong>2.4%</strong>" in trends and "<strong>17.9%</strong>" in trends
+    assert "1010hPa未満では39便中7便が欠航し、1020hPa以上では38便すべてが運航" in trends
+    assert "1025" not in trends and "9秒以上" not in trends
+    comparison = trends.split('id="low-wave-title"', 1)[1].split("</aside>", 1)[0]
+    assert "波高2.5m未満の欠航率" in comparison and "609便中12便が欠航" in comparison
+    for band, rate, count in (("7秒未満", "0.7", "2/269"), ("7秒台", "4.5", "8/179"), ("8秒以上", "1.2", "2/161")):
+        item = comparison.split(f"<dt>{band}</dt>", 1)[1].split("</dd>", 1)[0]
+        assert f"<strong>{rate}%</strong>" in item and f"<small>{count}便</small>" in item
+    assert "波周期が長いほど欠航率が上がるとは限りません" in comparison
     sitemap = (tmp_path / "sitemap.xml").read_text()
     assert sitemap.count(f"<loc>{url}</loc>") == 1
     assert sitemap.count(f"<loc>{url}trends/</loc>") == 1

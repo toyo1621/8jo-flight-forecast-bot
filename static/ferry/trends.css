@@ -17,6 +17,17 @@
 .ferry-trends .wind-rate small span { margin-left: .4em; color: #c2d4df; }
 .ferry-trends .sea-example { margin: 14px 0; font-size: .8rem; line-height: 1.8; }
 .ferry-trends .sea-example strong { color: var(--cyan); }
+.sea-period { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 7px; background: rgba(12, 43, 64, .6); }
+.sea-period-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline; }
+.sea-period h3 { margin: 0; font-size: .86rem; color: var(--cyan); }
+.sea-period-heading span, .sea-period small { color: #c2d4df; font-size: .72rem; }
+.sea-period dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 14px 0 0; text-align: center; font-variant-numeric: tabular-nums; }
+.sea-period dl > div + div { border-left: 1px solid var(--line); }
+.sea-period dt { font-size: .78rem; color: #dff5ff; }
+.sea-period dd { margin: 0; }
+.sea-period strong { display: block; margin: 3px 0 0; color: #effaff; font-size: 1.25rem; }
+.sea-period small span { display: block; }
+.sea-period p { margin: 12px 0 0; color: #e9f7ff; font-size: .77rem; line-height: 1.7; }
 .ferry-trends footer a { color: #b7e8ff; text-underline-offset: 3px; }
 
 @media (max-width: 960px) {
@@ -32,7 +43,8 @@
   .ferry-trends .wind-trend-table th,
   .ferry-trends .wind-trend-table td { padding: 9px 1px; }
   .ferry-trends .wind-trend-table thead th { font-size: clamp(.62rem, 2.9vw, .78rem); }
-  .ferry-trends .wind-trend-table thead th span { display: block; margin: 2px 0 0; font-size: .66rem; }
+  .ferry-trends .wind-trend-table thead th span { font-size: .66rem; }
+  .ferry-trends .wind-trend-table thead th:first-child span { display: block; margin: 2px 0 0; }
   .ferry-trends .wind-trend-table tbody th strong { font-size: clamp(.62rem, 3vw, .78rem); }
   .ferry-trends .wind-rate strong { font-size: clamp(.76rem, 3.6vw, .9rem); }
   .ferry-trends .wind-rate--insufficient strong { font-size: clamp(.61rem, 2.8vw, .72rem); }
@@ -40,9 +52,4 @@
   .ferry-trends .wind-trend-table tbody th small { font-size: .64rem; }
   .ferry-trends .wind-rate small span { display: block; margin-left: 0; }
   .ferry-trends .wind-matrix + .wind-matrix { margin-top: 38px; }
-}
-
-@media (max-width: 510px) {
-  .ferry-trends #pressure .wind-rate strong { font-size: clamp(.64rem, 3.15vw, .875rem); }
-  .ferry-trends #pressure .wind-rate--insufficient strong { max-width: 3.2em; margin-inline: auto; font-size: .68rem; }
 }
