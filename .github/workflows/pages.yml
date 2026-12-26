@@ -64,6 +64,8 @@ jobs:
     if: ${{ !cancelled() && needs.fallback.outputs.fresh != 'true' }}
     outputs:
       artifact_id: ${{ steps.build_manifest.outputs.artifact_id }}
+      # A deploy-only retry must use the attempt that built the artifact.
+      pages_artifact: github-pages-${{ github.run_attempt }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -278,6 +280,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist
           retention-days: 30
 
@@ -293,6 +296,8 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5
+        with:
+          artifact_name: ${{ needs.build.outputs.pages_artifact }}
 
       - name: Checkout the deployed source
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
