@@ -183,11 +183,15 @@ def _call(key, hour, points, trip, route, arrival):
 def _day(trip, slug, am, pm):
     points, route = route_inputs(trip)
     day = date.fromisoformat(trip["arr"])
+    display_lead = trip["lead"]
+    if "forecast_lead" in trip:
+        trip = {**trip, "lead": trip["forecast_lead"]}
     return {
         "arr": trip["arr"],
         "date": day.strftime("%m/%d") + "（" + "月火水木金土日"[day.weekday()] + "）",
         "departure": date.fromisoformat(trip["dep"]).strftime("%m/%d"),
-        "lead": trip["lead"],
+        "lead": display_lead,
+        "forecast_lead": trip["lead"],
         "night_peak": trip.get("miyake_night_peak"),
         "peak": route["peak"],
         "pressure": route["pressure"],

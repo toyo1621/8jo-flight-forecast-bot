@@ -242,6 +242,9 @@ def collect(payload, cache, now, revision):
     snapshots = {}
     if payload:
         for trip in payload["trips"]:
+            # Never count a re-displayed estimate as a new prediction.
+            if "cached_at" in trip or not trip["route"]:
+                continue
             snapshots[(trip["arr"], payload["fetched_at"])] = (trip, "pages")
     for day in (now.date(), now.date() + timedelta(days=1)):
         row = cache.get(day.isoformat())

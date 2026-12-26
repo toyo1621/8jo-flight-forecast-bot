@@ -51,11 +51,12 @@ jobs:
           node --input-type=module <<'JS'
           import { appendFileSync } from "node:fs";
           import { publicationDue } from "./ops/publication-watchdog/src/index.mjs";
-          const result = process.env.SCORE_DOMAINS
-            ? await publicationDue(new Date(), fetch, process.env.SCORE_DOMAINS)
+          const scheduled = process.env.GITHUB_EVENT_NAME === "schedule";
+          const result = scheduled || process.env.SCORE_DOMAINS
+            ? await publicationDue(new Date(), fetch, process.env.SCORE_DOMAINS, { checkFerry: scheduled })
             : await publicationDue();
           console.log(JSON.stringify(result));
-          if (result.due && process.env.GITHUB_EVENT_NAME === "schedule") console.log("::warning::Forecast refresh needed. Check Cloudflare Cron and Worker logs if repeated.");
+          if (result.due && scheduled && !result.ferryRetry) console.log("::warning::Forecast refresh needed. Check Cloudflare Cron and Worker logs if repeated.");
           appendFileSync(process.env.GITHUB_OUTPUT, 'fresh=' + !result.due + '\n');
           JS
 
@@ -124,6 +125,15 @@ jobs:
           key: ferry-departures-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ferry-departures-v1-
+
+      - name: Restore recent marine forecasts
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/ferry_departures.weather.json
+          key: ferry-weather-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ferry-weather-v1-
 
       - name: Restore access stats cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

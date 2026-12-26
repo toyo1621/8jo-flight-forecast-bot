@@ -26,7 +26,7 @@ function timestamp(value) {
 
 // Shared with GitHub Pages. A successful rebuild using
 // cached forecasts cannot satisfy a new publication window.
-export async function publicationDue(now = new Date(), fetcher = fetch, phase = "") {
+export async function publicationDue(now = new Date(), fetcher = fetch, phase = "", { checkFerry = false } = {}) {
   const slot = publicationSlot(now);
   try {
     const base = phase === "both" ? "https://flightscore.8jo.app/api/v1/forecast.json" : FEED_URL;
@@ -43,6 +43,18 @@ export async function publicationDue(now = new Date(), fetcher = fetch, phase = 
       const ship = await getJson(fetcher, "https://38score.8jo.app/build-manifest.json" + query);
       if (!feed.artifact_id || ship.artifact_id !== feed.artifact_id) {
         return { ...slot, due: true, feedError: "Ferry publication differs from flight" };
+      }
+    }
+    // Only the scheduled Pages backup checks this. Don't poll from the Worker
+    // or start another build just because a CDN replica is stale/unavailable.
+    if (fresh && checkFerry && feed.artifact_id) {
+      try {
+        const manifest = await getJson(fetcher, new URL("../../build-manifest.json" + query, base).href);
+        if (manifest?.artifact_id === feed.artifact_id && manifest.ferry_refresh_needed === true) {
+          return { ...slot, due: true, ferryRetry: true };
+        }
+      } catch {
+        return { ...slot, due: false, updatedAt: feed.updated_at, ferryCheckUnavailable: true };
       }
     }
     return { ...slot, due: !fresh, updatedAt: feed.updated_at };

@@ -15,6 +15,7 @@ from flight_forecast.ferry_alerts import (
     past_example,
     yaene_advisory,
 )
+from flight_forecast.ferry_cache import fill_missing, save_weather
 from flight_forecast.ferry_departures import load_departures, save_departure
 from flight_forecast.ferry_history import similar_history
 from flight_forecast.ferry_islands import island_boards
@@ -32,7 +33,7 @@ from flight_forecast.ferry_odpt import (
     load_report,
 )
 from flight_forecast.ferry_operations import ARRIVAL_CLOCKS
-from flight_forecast.ferry_weather import fetch_ferry_weather
+from flight_forecast.ferry_weather import fetch_ferry_weather, missing_trip
 from flight_forecast.score_limits import bounded_score, score_cap, score_floor
 
 OFFICIAL = "https://www.tokaikisen.co.jp/schedule/#Hachijojima"
@@ -201,7 +202,7 @@ def _decision(row, notice):
         }
     raw = 100 * (1 - row["risk"])
     # lead counts days to departure. Today's saved forecast also has lead=0.
-    days = row["lead"] + 1
+    days = row.get("forecast_lead", row["lead"]) + 1
     gust = next((p.get("gust") for p in row["route"]
                  if isinstance(p, dict) and p.get("hr") == 9), None)
     level, factor = gust_adjustment(gust)
@@ -248,12 +249,13 @@ def _decision(row, notice):
 
 def _row(trip, now, notice):
     row = {**trip, "sea": None, "low": False, "pressure_used": None}
+    row["forecast_lead"] = trip.get("forecast_lead", trip["lead"])
     inputs = trip
     if trip["route"]:
         sea = analyze(trip["route"])
         if sea["south"] != trip["allmax"]:
             raise ValueError("The five original passages must be used for scoring")
-        days_to_arrival = trip["lead"] + 1
+        days_to_arrival = row["forecast_lead"] + 1
         model = score_trip(trip, days_to_arrival=days_to_arrival)
         pressure = "hachijo_msl_hpa"
         upper = model["bounds"][pressure][1]
@@ -271,7 +273,7 @@ def _row(trip, now, notice):
     arrival = date.fromisoformat(trip["arr"])
     day = arrival.strftime("%m/%d")
     weekday = WEEK[arrival.weekday()]
-    brier, climate = HORIZON[trip["lead"]]
+    brier, climate = HORIZON[row["forecast_lead"]]
     row.update(
         day=day,
         weekday=weekday,
@@ -329,6 +331,8 @@ def make_board(weather, now, *, records=None, notices=None):
                 for key in ("lead", "dep", "arr", "route", "sea", "hachijo_msl_hpa")
             }
         )
+        if "cached_at" in trip:
+            trips[-1]["cached_at"] = trip["cached_at"].isoformat()
     board = {
         "near": days[:3],
         "week": days[3:],
@@ -398,6 +402,24 @@ def _common_morning(report, day):
     )
 
 
+def _weather_for_board(now, path):
+    try:
+        weather = fetch_ferry_weather(now.date(), allow_partial=True)
+    except (OSError, ValueError) as exc:
+        # requests.RequestException (including TLS timeouts) is an OSError.
+        logging.getLogger(__name__).warning(
+            "大型客船の海況予報を再取得できません (%s)。", type(exc).__name__
+        )
+        weather = [missing_trip(now.date(), lead) for lead in range(len(HORIZON))]
+    for trip in weather:
+        if "_ec_pressure" in trip or "_gfs" in trip:
+            _attach_comparisons(trip, now)
+    fill_missing(now, weather, path)
+    if not any(t["route"] for t in weather):
+        raise ValueError("有効な船の海況予報がありません。")
+    return weather
+
+
 def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, operations=None):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
@@ -419,13 +441,26 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, op
         "guide": GUIDE,
     }
     try:
-        weather = fetch_ferry_weather(now.date(), allow_partial=True)
-        for trip in weather:
-            if "_ec_pressure" in trip or "_gfs" in trip:
-                _attach_comparisons(trip, now)
+        weather_path = cache.with_suffix(".weather.json") if cache is not None else None
+        weather = _weather_for_board(now, weather_path)
         board, payload = make_board(
             weather, now, records=records, notices=report.notices
         )
+        reused = [t for t in weather if "cached_at" in t]
+        if reused:
+            only_cached = not any(t["route"] and "cached_at" not in t for t in weather)
+            stamps = sorted({t["cached_at"] for t in reused})
+            if only_cached:
+                payload["fetched_at"] = stamps[0].isoformat()
+            context.update(
+                only_cached=only_cached,
+                cached_since=stamps[0].strftime("%m/%d %H:%M"),
+                cached_until=stamps[-1].strftime("%m/%d %H:%M") if len(stamps) > 1 else None,
+                cached_days="・".join(t["arr"][5:].replace("-", "/") for t in reused),
+            )
+            logging.getLogger(__name__).warning(
+                "船の直近予報を利用します。%d日分、最古の取得時刻 %s", len(reused), stamps[0]
+            )
         try:
             islands = island_boards(weather, records.get(now.date()))
             _decorate_islands(islands, report, now)
@@ -447,7 +482,9 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, op
             common_morning=_common_morning(report, board["near"][0]["arr"]),
             **context,
         )
-        save_departure(now, records, weather[0], cache)
+        if "cached_at" not in weather[0]:
+            save_departure(now, records, weather[0], cache)
+        save_weather(now, weather, weather_path)
         return html
     except Exception:
         logging.getLogger(__name__).exception(

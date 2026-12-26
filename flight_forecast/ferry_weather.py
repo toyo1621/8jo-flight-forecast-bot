@@ -198,6 +198,17 @@ def _trip(today, lead, wam, air, extras, winds, *, gfs=False):
     return trip
 
 
+def missing_trip(today, lead):
+    departure = today + timedelta(days=lead)
+    return {
+        "lead": lead,
+        "arr": (departure + timedelta(days=1)).isoformat(),
+        "dep": departure.isoformat(),
+        "route": [],
+        "hachijo_msl_hpa": None,
+    }
+
+
 def fetch_ferry_weather(
     today: date, *, session=None, allow_partial=False
 ) -> list[dict]:
@@ -275,16 +286,7 @@ def _fetch(today, client, allow_partial):
             if not allow_partial:
                 raise
             logging.getLogger(__name__).warning("この着便の海況を保留します。%s", exc)
-            departure = today + timedelta(days=lead)
-            trips.append(
-                {
-                    "lead": lead,
-                    "arr": (departure + timedelta(days=1)).isoformat(),
-                    "dep": departure.isoformat(),
-                    "route": [],
-                    "hachijo_msl_hpa": None,
-                }
-            )
+            trips.append(missing_trip(today, lead))
     if not any(t["route"] for t in trips):
         raise ValueError("船の海況予報が全日欠測しています。")
     # Preserve the primary WAM + JMA forecast even if a comparison feed fails.

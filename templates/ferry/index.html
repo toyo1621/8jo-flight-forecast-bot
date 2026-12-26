@@ -12,14 +12,20 @@
 <link rel="stylesheet" href="../static/ferry/style.css?v=14">
 <noscript><style>.ferry-board .flights{display:block}.ferry-board .forecast-tile{display:block;margin-bottom:1rem}#ferry-app .ferry-board :is(.forecast-tile__detail,.ferry-graph-button){display:none}</style></noscript></head>
 <body class="home-view">
-<main class="container container--home" id="ferry-app">
+<main class="container container--home" id="ferry-app"{% if not ferry or only_cached %} data-ferry-refresh="needed"{% endif %}>
 <header class="header header--home">
   <p class="eyebrow">東京・竹芝発　大型客船</p>
   <h1>三御八航路 運航の目安</h1>
   <p class="lead">東京・竹芝 → 三宅島 → 御蔵島 → 八丈島</p>
-  <p class="updated">{% if ferry %}予報取得{% else %}更新確認{% endif %} {{ updated_at }}（日本時間）
+  <p class="updated">{% if ferry and not only_cached %}予報取得{% else %}更新確認{% endif %} {{ updated_at }}（日本時間）
     <span id="stale" hidden>古い情報です。公式の運航状況をご確認ください。</span>
   </p>
+  {% if cached_since %}
+  <p class="ferry-review-note" role="status">
+    {% if only_cached %}海況予報の更新が遅れています。{% else %}{{ cached_days }}着分は更新が遅れています。{% endif %}
+    {{ cached_since }}{% if cached_until %}〜{{ cached_until }}{% endif %}に取得した予報を表示しています。<a href="https://www.tokaikisen.co.jp/schedule/">東海汽船の運航状況を確認</a>
+  </p>
+  {% endif %}
   {% if islands %}
   <div id="island-switch" role="group" aria-label="寄港地を選択" hidden>
     <button type="button" data-island="overview" aria-controls="island-overview" aria-pressed="false">3島早見表</button>
