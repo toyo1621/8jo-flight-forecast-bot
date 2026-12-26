@@ -264,7 +264,9 @@ def test_status_survives_weather_failure_no_raw_data_or_key(tmp_path, outage):
     assert "非公開テスト原文" not in html and "dummy-secret" not in html
     assert "運航情報配信 12/23 11:33" in html
     assert "公共交通オープンデータセンター" in html
-    today = html.split('id="arrival-notice"', 1)[1].split("</summary>", 1)[0]
+    today = html.split('id="arrival-notice"', 1)[1].split('data-proof="today"', 1)[0]
+    assert "天候調査中" in today.split("</summary>")[0]
+    assert "week-value" not in today.split("</summary>")[0]
     assert "天候調査中" in today and "出港前 12/22" in today and "week-value" in today
     if outage:
         assert "12/24 八丈島着は欠航発表済み" in html
@@ -371,14 +373,14 @@ def test_port_display_and_fallback(tmp_path):
     assert "12/23 御蔵島 朝　欠航発表済み" in outage
     assert "12/23 三宅島 昼　天候調査中" in outage
     # No saved prediction is needed for the two current call results.
-    current = without_cache.split('data-overview-today="2026-12-23"')[1].split("</tr>")[0]
-    miyake, mikura = current.split('class="call-name">御蔵島')
+    current = without_cache.split('data-overview-today="2026-12-23"')[1].split("</table>")[0]
+    miyake, mikura = current.split('data-island-link="mikura"')
     assert "天候調査中" in miyake and "欠航発表済み" not in miyake
     assert "欠航発表済み" in mikura and "天候調査中" not in mikura
-    today = page.split('data-overview-today="2026-12-23"')[1].split("</tr>")[0]
+    today = page.split('data-overview-today="2026-12-23"')[1].split("</table>")[0]
     assert today.count("欠航発表済み") == today.count("天候調査中") == 1
-    assert today.count('class="call-score') == 4
-    tomorrow = page.split('data-overview-date="2026-12-24"')[1].split("</tr>")[0]
+    assert 'class="call-score' not in today
+    tomorrow = page.split('data-overview-date="2026-12-24"')[1].split("</table>")[0]
     assert tomorrow.count("欠航発表済み") == 2
     assert tomorrow.count('class="call-score') == 3
     for island, leg in [("miyake", "朝"), ("mikura", "昼")]:

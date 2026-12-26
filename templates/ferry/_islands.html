@@ -96,66 +96,74 @@
   <div class="days">
     <div class="day">
       {% set current = island.today %}
-      <div class="ferry-today" data-call-saved="{{ current.arr }}">
-        <div class="call-heading">
-          <span><b>本日着</b> <time datetime="{{ current.arr }}">{{ ferry.today.arrival }}</time></span>{{ focus.sailing(current, true) }}
-        </div>
-        <div class="stop-grid">
-        {% for c in current.calls %}
-          <div>
-            <span class="call-leg">{{ "朝　東京から" if loop.first else "昼　東京へ" }}{% if c.clock %}　{{ c.clock }}{{ "着" if loop.first else "発" }} 定刻{% endif %}</span>
-            {{ focus.status(c.notice, "入港未確認" if loop.first else "出港未確認") }}
-          </div>
-        {% endfor %}
-        </div>
-        {% if island.saved %}
+      <div class="ferry-today arrival-today arrival-both" data-call-saved="{{ current.arr }}">
         <details>
           <summary>
-            <span>出港前 {{ island.saved.captured }} の予報</span>
-            <span>{% for c in current.calls %}{{ "朝" if loop.first else "昼" }} {% if c.cancelled %}—{% else %}{{ score(c, false) }}{% endif %} {% endfor %}</span>
-            <span class="today-open">根拠</span>
+            {{ focus.day(ferry.today, true) }}
+            <span class="arrival-state">
+              {% for c in current.calls %}
+              <span class="arrival-stop"><span>{{ "朝" if loop.first else "昼" }}</span>
+                {{ focus.status(c.notice, "入港未確認" if loop.first else "出港未確認", none if loop.first else c.clock) }}
+              </span>
+              {% endfor %}
+            </span>
+            {{ focus.toggle() }}
           </summary>
-          {{ proof(island,island.saved) }}
+          <div class="arrival-prior">
+            <span>前夜 竹芝 22:30 発　{{ island.name }} {{ current.calls[0].clock }} 着（定刻）</span>
+            {% if current.calls[1].clock %}<span>　昼 {{ current.calls[1].clock }} 発（定刻）</span>{% endif %}
+            {% if island.saved %}<b>出港前 {{ island.saved.captured }} の予報</b>{% else %}<b>出港前の予報記録なし</b>{% endif %}
+          </div>
+          {% if island.saved %}{{ proof(island,island.saved) }}{% endif %}
         </details>
-        {% endif %}
       </div>
       <div class="flights focus-days">
       {% for d in island.days[:3] %}
-        <article class="forecast-tile stop-tile" data-call-date="{{ d.arr }}">
+        <article class="forecast-tile stop-tile{% if loop.first %} arrival-next{% endif %}" data-call-date="{{ d.arr }}">
           {% if loop.first %}
-          <div class="call-heading">
-            <h4><b data-relative="{{ d.arr }}" data-arrival-label>明日着</b> <time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
-            {{ focus.sailing(ferry.near[0]) }}
+          <div class="arrival-trip">
+            {{ focus.route(ferry.near[0], island.name, d.calls[0].clock) }}
+            {{ focus.banner(d.calls[0].notice) }}
           </div>
-          {% else %}
-          <div class="forecast-tile__identity">
-            <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ ["明日","明後日","3日後"][loop.index0] }}</span><time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
-            <small>前夜 {{ d.departure }} 竹芝発</small>
-          </div>
-          {% endif %}
-          <div class="stop-grid">
+          <div class="arrival-pair">
           {% for c in d.calls %}
             <div>
-              <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}{% if c.clock and not d.lead %} <span>{{ c.clock }}{{ "着" if loop.first else "発" }} 定刻</span>{% endif %}</p>
-              {% if not d.lead %}
-              <div class="call-announcement">
-                {{ focus.status(c.notice, "運航情報は未確認" if loop.first else "予測のみ") }}
+              <div class="arrival-leg">
+                {{ "朝　東京から" if loop.first else "昼　東京へ" }}
+                {% if not loop.first and not c.cancelled %}
+                  {% if c.notice %}{{ focus.status(c.notice) }}{% else %}<small>予測のみ</small>{% endif %}
+                {% endif %}
               </div>
-              {% if not c.cancelled %}{{ score(c,false) }}{% endif %}
-              {% else %}{{ score(c) }}{% endif %}
-              {% if not c.cancelled and c.score is not none %}{{ pair(c.comparison) }}{% endif %}
-              {% if not d.lead %}
+              {% if c.cancelled %}
+              <span class="arrival-noscore port-cancel" data-odpt-until="{{ c.notice.until }}">{{ "欠航のため" if loop.first else c.notice.status }}<br>スコア表示なし</span>
+              {% else %}
+              {{ score(c,false) }}
+              {% if c.score is not none %}{{ pair(c.comparison) }}{% endif %}
+              {% endif %}
               <div class="call-metrics">
                 {{ focus.metric(c.hour ~ "時の波高",c.wave,"m") }}
                 {{ focus.metric("波周期",c.period,"秒",1) }}
                 {{ focus.metric("最大瞬間風速",c.gust,"m/s",1) }}
               </div>
-              {% else %}
-              <p class="stop-wave">{{ c.hour }}時の波高 <b>{{ n(c.wave, " m") }}</b></p>
-              {% endif %}
             </div>
           {% endfor %}
           </div>
+          {% else %}
+          <div class="forecast-tile__identity">
+            <h4><span class="forecast-board__relative" data-relative="{{ d.arr }}">{{ ferry.near[d.lead].relative }}</span><time datetime="{{ d.arr }}">{{ d.date }}</time></h4>
+            <small>前夜 {{ d.departure }} 竹芝発</small>
+          </div>
+          <div class="stop-grid">
+          {% for c in d.calls %}
+            <div>
+              <p class="forecast-tile__label"><b>{{ "朝" if loop.first else "昼" }}</b>{{ "東京から" if loop.first else "東京へ" }}</p>
+              {{ score(c) }}
+              {% if not c.cancelled and c.score is not none %}{{ pair(c.comparison) }}{% endif %}
+              <p class="stop-wave">{{ c.hour }}時の波高 <b>{{ n(c.wave, " m") }}</b></p>
+            </div>
+          {% endfor %}
+          </div>
+          {% endif %}
           <div class="forecast-tile__footer">
             <p>寄港参考スコア / 100</p>
             <button type="button" class="forecast-tile__detail" aria-haspopup="dialog" aria-controls="ferry-dialog" data-stop-show="{{ d.lead }}" data-port="{{ island.slug }}" aria-label="{{ d.date }} {{ island.name }}の根拠と詳細">根拠・詳細</button>

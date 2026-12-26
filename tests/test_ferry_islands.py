@@ -133,7 +133,9 @@ def test_island_details_share_the_dialog_and_keep_separate_evidence():
             assert html.count(f'id="proof-{slug}-{lead}"') == 1
         assert html.count(f'data-port="{slug}"') == 11
     assert html.count('class="stop-long"') == 12
-    assert html.count('class="forecast-tile stop-tile"') == 6
+    assert html.count('class="forecast-tile stop-tile"') == 4
+    assert html.count('class="forecast-tile stop-tile arrival-next"') == 2
+    assert html.count('class="arrival-route"') == 3
 
 
 def test_overview_shows_all_five_scores_through_day_eleven():
@@ -152,13 +154,14 @@ def test_overview_shows_all_five_scores_through_day_eleven():
     overview = html.split('id="island-overview"', 1)[1].split("</section>", 1)[0]
     assert overview.count('data-overview-date="') == 11
     assert overview.count('data-overview-show="') == 33
-    near, middle, far = overview.split("</table>", 2)
+    today, near, middle, far = overview.split("</table>", 3)
     assert middle.count('class="call-score') == 20
     assert 'class="overview-wave"' not in near
     assert far.count('class="overview-wave"') == 0
     assert far.count('class="call-score') == 30
-    assert "本日着" in near and "明日着" in near
-    first = near.split('data-overview-date="', 1)[1].split("</tr>", 1)[0]
+    assert "本日着" in today and "明日着" in near
+    assert today.count('data-island-link="') == 3
+    first = near.split('data-overview-date="', 1)[1]
     stops, arrival = first.split('data-target="hachijo"')
     assert "欠航発表済み" not in stops and "欠航発表済み" in arrival
     assert 'data-odpt-until="' in arrival

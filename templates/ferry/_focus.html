@@ -1,18 +1,38 @@
-{# Calls are keyed by local arrival day, not Tokyo's departure date. #}
-{% macro sailing(d, today=false) -%}
-  <span class="sailing-line">
-    {% if today %}前夜{% else %}<span data-tonight="{{ d.arr }}">今夜</span>{% endif %}
-    竹芝 22:30発（定刻）
-  </span>
+{# Each date refers to the local arrival. Only the outbound leg departs Tokyo tonight. #}
+{% macro day(d, today=false) -%}
+  <span class="arrival-day"><b{% if not today %} data-relative="{{ d.arr }}" data-arrival-label{% endif %}>{{ '本日着' if today else '明日着' }}</b><time datetime="{{ d.arr }}">{{ d.arrival }}</time></span>
 {%- endmacro %}
 
-{% macro status(item, fallback="") -%}
+{% macro status(item, fallback="", clock=none) -%}
   {% if item %}
   <span class="call-state{% if item.status == '運航済み' %} arrived{% elif item.status in ('欠航済み','欠航発表済み') %} cancelled{% elif item.status in ('条件付き運航','天候調査中') %} uncertain{% endif %}" data-odpt-until="{{ item.until }}" title="東海汽船 {{ item.issued.strftime('%m/%d %H:%M') }} 発表{% if item.status == '運航済み' and not item.event %}の往復の就航情報から当サイトが判定{% endif %}">
     <strong>{{ "就航発表" if item.status == "就航予定" else item.status }}</strong>
-    {% if item.port or item.event %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% endif %}</small>{% endif %}
+    {% set scheduled = clock and item.status in ("就航予定", "条件付き運航", "天候調査中") %}
+    {% if item.port or item.event or scheduled %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% elif scheduled %} <span>定刻 {{ clock }} 発</span>{% endif %}</small>{% endif %}
   </span>
   {% elif fallback %}<span class="call-state"><strong>{{ fallback }}</strong></span>{% endif %}
+{%- endmacro %}
+
+{% macro banner(item, fallback="運航情報は未確認", detail="") %}
+  {% set label = item.status if item else fallback %}
+  {% set note = (item.event or item.port) if item else detail %}
+  <div class="arrival-news{% if label in ('欠航済み','欠航発表済み') %} arrival-cancel{% elif label in ('出港済み','就航予定') %} arrival-go{% elif label not in ('天候調査中','条件付き運航') %} arrival-pending{% endif %}"{% if item %} data-odpt-until="{{ item.until }}"{% endif %}>
+    <strong>{{ "就航発表" if label == "就航予定" else label }}</strong>
+    {% if note %}<span>{% if note.startswith('最終決定 ') %}最終決定 <b>{{ note[5:] }}</b>{% else %}{{ note }}{% endif %}</span>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro route(d, name, clock) %}
+  <div class="arrival-top">{{ day(d) }}<small>大型客船 3400便</small></div>
+  <div class="arrival-route">
+    <div><small><em data-tonight="{{ d.arr }}">今夜</em> 竹芝発（定刻）</small><strong>22:30</strong></div>
+    <span><svg aria-hidden="true" width="38" height="30" viewBox="0 0 48 36" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6"><path d="M4 21H44L36 29H10L4 21ZM10 21V14H32L37 21M14 14V8H29V14M17 8V3H21V8M26 8V4M3 32Q7 29 11 32T19 32T27 32T35 32T43 32M14 17H16M20 17H22M26 17H28"/></svg></span>
+    <div><small>{{ name }}着（定刻）</small><strong>{{ clock }}</strong></div>
+  </div>
+{% endmacro %}
+
+{% macro toggle() -%}
+  <span class="today-open"><span class="visually-hidden">出港前の予報と根拠</span></span>
 {%- endmacro %}
 
 {% macro metric(name, value, unit, decimals=2) -%}

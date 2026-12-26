@@ -31,6 +31,7 @@ from flight_forecast.ferry_odpt import (
     Report,
     load_report,
 )
+from flight_forecast.ferry_operations import ARRIVAL_CLOCKS
 from flight_forecast.ferry_weather import fetch_ferry_weather
 from flight_forecast.score_limits import bounded_score, score_cap, score_floor
 
@@ -94,6 +95,13 @@ def _with_operations(report, operations, now):
         key = day if island == "hachijo" else (day, island, leg)
         existing = target.get(key)
         if existing:
+            if existing.status == op.status == CANCELLED and op.event:
+                # A supplementary reason must not shorten or extend the ODPT notice.
+                if until >= existing.until:
+                    target[key] = Notice(
+                        CANCELLED, existing.issued, existing.until, existing.port, op.event
+                    )
+                continue
             if existing.status == op.status == REVIEW and op.event:
                 until = min(existing.until, until)
             elif (
@@ -364,11 +372,25 @@ def _decorate_islands(islands, report, now):
         for day in [island["today"], *island["days"]]:
             for leg, call in zip(("am", "pm"), day["calls"], strict=True):
                 key = (day["arr"], island["slug"], leg)
-                call["clock"] = report.times.get(key)
+                default = ARRIVAL_CLOCKS[island["slug"]] if leg == "am" else None
+                call["clock"] = report.times.get(key, default)
                 notice = report.calls.get(key)
                 if notice:
                     call["notice"] = notice
                     call["cancelled"] = notice.status in (CANCELLED, "欠航済み")
+
+
+def _common_morning(report, day):
+    """Only group the outbound announcement if all three calls agree."""
+    item = report.notices.get(day)
+    if not item or day in CANCELLATIONS or item.status == "就航予定":
+        return None
+    others = [report.calls.get((day, slug, "am")) for slug in ("miyake", "mikura")]
+    if any(not c or c.status != item.status or c.event != item.event for c in others):
+        return None
+    return Notice(
+        item.status, item.issued, min(item.until, *(c.until for c in others)), event=item.event
+    )
 
 
 def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, operations=None):
@@ -413,7 +435,12 @@ def render_ferry(now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, op
             }
             weather[0]["port_scores"] = payload["trips"][0]["port_scores"] = scores
         html = render_template(
-            "ferry/index.html", ferry=board, payload=payload, islands=islands, **context
+            "ferry/index.html",
+            ferry=board,
+            payload=payload,
+            islands=islands,
+            common_morning=_common_morning(report, board["near"][0]["arr"]),
+            **context,
         )
         save_departure(now, records, weather[0], cache)
         return html
