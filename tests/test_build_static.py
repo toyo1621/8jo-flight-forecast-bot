@@ -83,7 +83,7 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert "371便" in trends and "欠航86便" in trends and "23.2%" in trends
     assert "3便未満" in trends and "3〜19便" in trends
     assert 'href="../"' in trends and 'href="../../static/ferry/trends.css?' in trends
-    for section, columns in (("pressure", 7), ("period", 5)):
+    for section, columns in (("pressure", 6), ("period", 5)):
         overview, detail = trends.split(f'id="{section}"', 1)[1].split("</section>", 1)[0].split("<details")
         assert overview.count('scope="row"') == 7
         assert detail.count('scope="row"') == 14
@@ -96,7 +96,7 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
         assert "波高を0.25m刻みでみる" in detail
     assert "<strong>データ不足</strong>" in trends
     assert "<strong>4.8%</strong>" in trends and "<strong>40.9%</strong>" in trends
-    assert "1005〜1010hPaでは16便中9便が欠航し、1020〜1025hPaでは21便中1便が欠航" in trends
+    assert "1010hPa未満では17便中10便が欠航し、1020〜1025hPaでは21便中1便が欠航" in trends
     sitemap = (tmp_path / "sitemap.xml").read_text()
     assert sitemap.count(f"<loc>{url}</loc>") == 1
     assert sitemap.count(f"<loc>{url}trends/</loc>") == 1

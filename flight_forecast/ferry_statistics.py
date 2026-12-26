@@ -14,7 +14,7 @@ from flight_forecast.wind_statistics import (
 # Lower bounds are inclusive. Keep the tails together where records are scarce.
 WAVE_HEIGHTS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
 FINE_HEIGHTS = tuple(i / 4 for i in range(4, 17))
-PRESSURES = (1005, 1010, 1015, 1020, 1025)
+PRESSURES = (1010, 1015, 1020, 1025)
 PERIODS = (7, 8, 9)
 
 
