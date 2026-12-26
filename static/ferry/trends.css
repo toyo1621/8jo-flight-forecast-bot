@@ -1,5 +1,4 @@
-/* Keep the aircraft history palette and disclosure controls. The ferry tables
-   have four data columns, so they can fit together on a phone. */
+/* Keep the aircraft history palette and disclosure controls. */
 .ferry-trends .page-nav { margin-bottom: 20px; }
 .ferry-trends .forecast-index-links { margin-top: 16px; }
 .ferry-trends .forecast-index-links a { padding: 10px 14px; font-size: .82rem; }
@@ -7,6 +6,8 @@
 .ferry-trends .wind-matrix { scroll-margin-top: 18px; }
 .ferry-trends .wind-trend-table { min-width: 18rem; font-variant-numeric: tabular-nums; }
 .ferry-trends .wind-trend-table tr > :first-child { width: 21%; }
+.ferry-trends #pressure .wind-trend-table tr > :first-child { width: clamp(4rem, 18vw, 9rem); }
+.ferry-trends #pressure .wind-trend-table thead th { text-wrap: balance; }
 .ferry-trends .wind-trend-table thead th { font-size: .8rem; }
 .ferry-trends .wind-trend-table thead th span { margin-left: .3em; font-size: .72rem; }
 .ferry-trends .wind-rate strong { font-size: .95rem; }
@@ -17,6 +18,10 @@
 .ferry-trends .sea-example { margin: 14px 0; font-size: .8rem; line-height: 1.8; }
 .ferry-trends .sea-example strong { color: var(--cyan); }
 .ferry-trends footer a { color: #b7e8ff; text-underline-offset: 3px; }
+
+@media (max-width: 960px) {
+  .ferry-trends #pressure .wind-trend-table thead th span { display: block; margin: 2px 0 0; }
+}
 
 @media (max-width: 720px) {
   .ferry-trends { padding-top: 22px; }
@@ -35,4 +40,9 @@
   .ferry-trends .wind-trend-table tbody th small { font-size: .64rem; }
   .ferry-trends .wind-rate small span { display: block; margin-left: 0; }
   .ferry-trends .wind-matrix + .wind-matrix { margin-top: 38px; }
+}
+
+@media (max-width: 510px) {
+  .ferry-trends #pressure .wind-rate strong { font-size: clamp(.64rem, 3.15vw, .875rem); }
+  .ferry-trends #pressure .wind-rate--insufficient strong { max-width: 3.2em; margin-inline: auto; font-size: .68rem; }
 }
