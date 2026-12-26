@@ -1,6 +1,7 @@
 """Synthetic, dated operating reports. No live traffic."""
 
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import patch
 
 import pytest
@@ -173,6 +174,106 @@ def test_network_is_bounded_and_optional():
         assert not ops.load_operations(NOW)
         get.side_effect = TimeoutError
         assert not ops.load_operations(NOW)
+
+
+def test_rechecked_mixed_morning_decisions_preserve_announcement_time():
+    from flight_forecast.ferry import _with_operations, render_ferry
+    from flight_forecast.ferry_odpt import DISPLAY_LIMIT, Report
+    from flight_forecast.web_app import app
+    from tests.test_ferry import weather
+
+    when = NOW.replace(hour=20, minute=33)
+    issued = when.replace(hour=18, minute=52)
+    night = {"origin": "東京発（今晩）発", "port": "---", "issued": "18:52"}
+    cancelled = dict(night, icon="ng", status="欠航", note="海上不良のため")
+    html = (
+        board(
+            **night, icon="attention", status="",
+            note="就航できた場合、５：００頃到着予定、お客様の乗降作業完了次第、5:30頃 東京に向けて出航予定",
+        )
+        + board(**cancelled, island="Mikurashima", title="御蔵島行き")
+        + board(**cancelled, island="Hachijojima", title="八丈島行き")
+    )
+    with patch.object(ops.requests, "get") as get:
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {"Date": format_datetime(when.astimezone(timezone.utc), usegmt=True)}
+        response.iter_content.return_value = [html.encode()]
+        rows = ops.load_operations(when)
+        assert get.call_args.kwargs["headers"]["Cache-Control"] == "no-cache"
+        # The next publication must not reuse any of these three decisions.
+        response.iter_content.return_value = [b"<html></html>"]
+        assert not ops.load_operations(when + timedelta(minutes=30))
+    report = _with_operations(Report(), rows, when)
+    assert set(report.calls) == {(TOMORROW, slug, "am") for slug in ("miyake", "mikura")}
+    assert report.calls[TOMORROW, "miyake", "am"].status == "条件付き運航"
+    assert report.calls[TOMORROW, "mikura", "am"].status == "欠航発表済み"
+    assert report.notices[TOMORROW].status == "欠航発表済み"
+    for item in [*report.calls.values(), *report.notices.values()]:
+        assert item.issued == issued
+        assert item.until == int(when.timestamp()) + DISPLAY_LIMIT
+    assert _with_operations(Report(), rows, when + timedelta(seconds=DISPLAY_LIMIT)) == Report()
+    with (
+        app.app_context(),
+        patch("flight_forecast.ferry.fetch_ferry_weather", return_value=weather(when.date())),
+        patch("flight_forecast.ferry.load_report", return_value=Report()),
+    ):
+        page = render_ferry(when, "/", operations=rows)
+    table = page.split(f'data-overview-date="{TOMORROW}"')[1].split("</table>")[0]
+    assert table.count("欠航発表済み") == 2 and table.count("条件付き運航") == 1
+    assert table.count('class="call-score') == 3 and "昼　予測のみ" in table
+    assert "接岸できれば05:30頃に東京へ折り返し予定" in table
+    assert "東海汽船 12/25 18:52 発表" in page
+
+
+@pytest.mark.parametrize("headers", [
+    {}, {"Date": "invalid"}, {"Date": "Fri, 25 Dec 2026 00:00:00 GMT"},
+    {"Date": "Fri, 25 Dec 2026 02:00:00 GMT", "Age": "600"},
+    {"Date": "Fri, 25 Dec 2026 02:00:00 GMT", "Age": "invalid"},
+])
+def test_cached_or_undated_response_cannot_renew_decisions(headers):
+    from flight_forecast.ferry import _with_operations
+    from flight_forecast.ferry_odpt import Report
+
+    now = NOW.replace(hour=11)
+    row = {"origin": "東京発（今晩）発", "note": ""}
+    html = board(**row, status="", icon="attention") + board(
+        **row, title="八丈島行き", island="Hachijojima", status="欠航", icon="ng"
+    )
+    with patch.object(ops.requests, "get") as get:
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = headers
+        response.iter_content.return_value = [html.encode()]
+        assert _with_operations(Report(), ops.load_operations(now), now) == Report()
+
+
+def test_revalidation_does_not_revive_plans_old_boards_or_ambiguous_calls():
+    now = NOW.replace(hour=11)
+    night = {"origin": "東京発（今晩）発", "note": ""}
+    row = board(**night, status="", icon="attention")
+    for html in [
+        row + row,
+        board(**night, status="天候調査中", icon="review"),
+        board(**night, status="就航"),
+        board(status="", icon="attention", note=""),
+        board(title="三宅島発", origin="東京行", clock="13:45", ship=2400, status="", icon="attention", note=""),
+    ]:
+        assert not ops.parse_operations(html, now, revalidated=True)
+    assert not ops.parse_operations(row, now + timedelta(days=1), revalidated=True)
+    assert not ops.parse_operations(row, now, revalidated=False)
+
+
+@pytest.mark.parametrize("note", [
+    "就航できた場合、5:00頃到着予定、4:30頃 東京に向けて出航予定",
+    "就航できた場合、5:00頃到着予定、5:30頃 東京に向けて出航予定を取り消します",
+    "就航できた場合、5:00頃到着予定、5:30頃 八丈島に向けて出航予定",
+    "05:30頃 東京に向けて出航予定",
+])
+def test_conditional_call_does_not_infer_a_return_from_unclear_remarks(note):
+    html = board(origin="東京発（今晩）発", status="", icon="attention", note=note)
+    op = ops.parse_operations(html, NOW)[TOMORROW, "miyake", "am"]
+    assert op.status == "条件付き運航" and not op.event
 
 
 def test_next_operator_announcement_is_not_an_arrival():
