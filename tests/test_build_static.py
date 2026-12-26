@@ -79,8 +79,10 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert 'href="trends/"' in ferry and 'href="trends/#period"' in ferry
     trends = (tmp_path / "38/trends/index.html").read_text()
     assert f'<link rel="canonical" href="{url}trends/">' in trends
-    assert "2025-11-18/2026-11-29" in trends and "BreadcrumbList" in trends
-    assert "371便" in trends and "欠航86便" in trends and "23.2%" in trends
+    assert "2024-06-01/2026-12-25" in trends and "BreadcrumbList" in trends
+    assert "2024/06/01〜2026/12/25" in trends and "3日分は除外" in trends
+    assert "935便" in trends and "運航767便・欠航168便" in trends and "18.0%" in trends
+    assert "ECMWF Open Data" in trends and "モデルの学習に使った" not in trends
     assert "3便未満" in trends and "3〜19便" in trends
     assert 'href="../"' in trends and 'href="../../static/ferry/trends.css?' in trends
     for section, columns in (("pressure", 6), ("period", 5)):
@@ -95,8 +97,8 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
             assert lower_bounds == sorted(lower_bounds, reverse=True)
         assert "波高を0.25m刻みでみる" in detail
     assert "<strong>データ不足</strong>" in trends
-    assert "<strong>4.8%</strong>" in trends and "<strong>40.9%</strong>" in trends
-    assert "1010hPa未満では17便中10便が欠航し、1020〜1025hPaでは21便中1便が欠航" in trends
+    assert "<strong>4.8%</strong>" in trends and "<strong>17.9%</strong>" in trends
+    assert "1010hPa未満では39便中7便が欠航し、1020〜1025hPaでは28便すべてが運航" in trends
     sitemap = (tmp_path / "sitemap.xml").read_text()
     assert sitemap.count(f"<loc>{url}</loc>") == 1
     assert sitemap.count(f"<loc>{url}trends/</loc>") == 1

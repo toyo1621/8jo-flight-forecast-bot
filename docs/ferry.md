@@ -69,9 +69,21 @@
 
 ## データから見る欠航傾向
 
-船ページ下部の[波高と海面気圧](https://toyo1621.github.io/8jo-flight-forecast-bot/38/trends/#pressure)と[波高と波周期](https://toyo1621.github.io/8jo-flight-forecast-bot/38/trends/#period)は、次節の学習用371便を静的ビルドで集計する。運航状況の最新データとは更新時期が異なる。実績は八丈島着に限り、予報は八丈島沖9時の有義波高と波周期、八丈島9時の海面気圧を使う。航路の最大波高は含めない。BigQueryや追加のAPIに依存せず、スコア計算にも使わない。
+船ページ下部の[波高と海面気圧](https://toyo1621.github.io/8jo-flight-forecast-bot/38/trends/#pressure)と[波高と波周期](https://toyo1621.github.io/8jo-flight-forecast-bot/38/trends/#period)は、`flight_forecast/ferry_statistics.csv` の八丈島着935便を集計する。対象は2024年6月1日〜2026年12月25日着、運航767便・欠航168便。両表とも到着予定日（日本時間）を基準に1日1便とし、波高・波周期・海面気圧・寄港実績がすべてそろった日だけを使う。静的ビルド時に外部データの取得は行わない。スコアの学習と類似実績の抽出には引き続き次節のデータを使う。
+
+- 「東京諸島の運航記録」の「八丈島行き」大型客船の〇を運航（`cancel=0`）、×を欠航（`cancel=1`）とする。2024年6月1日は港名不明だが〇のため運航とした。空欄の2025年9月6日と12月31日は除外した。
+- 波高と波周期は [ECMWF Open Data](https://www.ecmwf.int/en/forecasts/datasets/open-data) の前日00 UTC初期値、24時間先（着日9時）の有義波高 `swh` と平均波周期 `mwp`。初期日を D（YYYYMMDD）として `gs://ecmwf-open-data/D/00z/ifs/0p25/wave/D000000-24h-wave-fc.index` から両項目の位置を取り、同名の GRIB2 ファイルから抽出した。全期間で八丈島沖（北緯33.15度、東経139.87度）に最も近い0.25度格子点（北緯33.25度、東経139.75度）を使用。小数第6位に丸める前後で区間が変わらないことを確認した。運航目安ページの波浪予報とは格子が異なる。
+- 波浪ファイルの最終更新日時（`wave_file_modified_utc`）が前日13 UTC（日本時間22時）より早いものに限定した。2024年9月19日着分は出港前の公開を確認できず除外した。更新日時は当時のサイトでの表示時刻を示すものではない。
+- 海面気圧は [Open-Meteo Previous Runs](https://open-meteo.com/en/docs/previous-runs-api) の `pressure_msl_previous_day1`（北緯33.115度、東経139.78度、着日9時、Asia/Tokyo）から取得した。気象庁の `jma_msm` が欠測の2026年4月6〜10日着のみ同時刻の `ecmwf_ifs025` を使い、採用モデルを `pressure_source` に記録した。観測値による補完はしていない。
+
+次節の371便と重なる日は、全便の寄港実績と海面気圧が一致した。波高は集計用の格子点の方が平均0.31 m高く、同じ便でも表の区間が変わり得る。Open-Meteoで同じ0.25度格子の前日予報を確認できた401便については、GRIB2から取り出した値との差が波高0.01 m未満、周期0.025秒未満だった。
 
 波高は通常0.5 m、詳細0.25 m刻みで、両端の少ない区間をまとめ、どちらの表も上から高い順に並べる。気圧の境界は1010〜1025 hPaの5 hPa刻み、周期の境界は7、8、9秒。境界値は大きい側に含める。表示は飛行機の風向・風速別集計と同じ色分けで3便未満は割合を伏せ、3〜19便は「少数」とする。いずれも理由を問わず、各区間の対象便数に占める欠航便の割合を示す。
+
+© 2024–2026 [European Centre for Medium-Range Weather Forecasts (ECMWF)](https://www.ecmwf.int/).
+This data is based on data and products of the European Centre for Medium-Range Weather Forecasts (ECMWF).
+This data is published under a Creative Commons Attribution 4.0 International ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.
 
 ## 根拠欄の過去実績と検証
 
