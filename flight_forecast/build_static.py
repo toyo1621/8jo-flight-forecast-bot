@@ -25,6 +25,7 @@ from flight_forecast.domains import FERRY, FERRY_URL, LEGACY, SITE_URL
 from flight_forecast.ferry import render_ferry
 from flight_forecast.ferry_departures import CACHE as FERRY_CACHE
 from flight_forecast.ferry_operations import load_operations
+from flight_forecast.ferry_statistics import build_ferry_cancellation_summary
 from flight_forecast.forecast_archive import build_archive_days, public_archive_days
 from flight_forecast.forecast_cache import format_forecast_timestamp
 from flight_forecast.prediction_provenance import (
@@ -46,6 +47,7 @@ from flight_forecast.wind_statistics import build_wind_cancellation_summary
 DIST_DIR = BASE_DIR / "dist"
 FAVICON_VERSION = "20260905-1"
 FERRY_PATH = "38/"
+FERRY_TRENDS_URL = f"{FERRY_URL}trends/"
 
 GUIDE_URL = f"{SITE_URL}guide/"
 HISTORY_URL = f"{SITE_URL}history/"
@@ -299,7 +301,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         )
     page_urls = [
         {"url": SITE_URL, "last_modified": bundle.get("data_updated_at")},
-        *([] if FERRY_URL == FERRY else [{"url": FERRY_URL}]),
+        *([] if FERRY_URL == FERRY else [{"url": FERRY_URL}, {"url": FERRY_TRENDS_URL}]),
         {"url": GUIDE_URL},
         {"url": HISTORY_URL, "last_modified": historical_days[0]["date"] if historical_days else None},
         {"url": WIND_URL, "last_modified": wind_summary["last_date"]},
@@ -646,6 +648,31 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             operations=load_operations(ferry_time) if live_build else None,
             odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
         )
+        sea_history = build_ferry_cancellation_summary()
+        sea_description = (
+            f"東京・竹芝発、八丈島着の大型客船{sea_history['sample_count']}便の寄港実績を、"
+            "八丈島沖の波高と海面気圧、波高と波周期の組み合わせで集計。各条件の欠航割合と便数を掲載しています。"
+        )
+        trends_html = render_template(
+            "ferry/trends.html",
+            summary=sea_history,
+            description=sea_description,
+            page_url=FERRY_TRENDS_URL,
+            structured_data=page_schema(
+                "Dataset",
+                "三御八航路・八丈島着の海況別の欠航傾向",
+                FERRY_TRENDS_URL,
+                sea_description,
+                (("三御八航路 運航の目安", FERRY_URL), ("データから見る欠航傾向", None)),
+                temporalCoverage=f"{sea_history['first_date']}/{sea_history['last_date']}",
+                creator={"@type": "Person", "name": "toyo1621", "url": ABOUT_URL},
+            ),
+        )
+        trends_page = trends_html
+        if FERRY_URL == FERRY:
+            trends_page = render_template(
+                "ferry/redirect.html", target=FERRY_TRENDS_URL, page_url=FERRY_TRENDS_URL
+            )
         ferry_redirect = render_template(
             "ferry/redirect.html", target=FERRY if FERRY_URL == FERRY else "../38/", page_url=FERRY_URL
         )
@@ -659,6 +686,9 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     (ferry_dir / "index.html").write_text(
         ferry_redirect if FERRY_URL == FERRY else ferry_html, encoding="utf-8"
     )
+    trends_dir = ferry_dir / "trends"
+    trends_dir.mkdir(exist_ok=True)
+    (trends_dir / "index.html").write_text(trends_page, encoding="utf-8")
     legacy_dir = output_dir / "ferry"
     legacy_dir.mkdir(exist_ok=True)
     (legacy_dir / "index.html").write_text(ferry_redirect, encoding="utf-8")
@@ -730,7 +760,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     if os.getenv("SCORE_DOMAINS"):
         from flight_forecast.ferry_site import export_ferry
 
-        export_ferry(output_dir, output_dir.parent / "dist-ferry", ferry_html, manifest)
+        export_ferry(output_dir, output_dir.parent / "dist-ferry", ferry_html, trends_html, manifest)
     print(
         f"Built {output_dir / 'index.html'} with {len(days)} forecast days, "
         f"{len(rendered_date_pages)} current date pages, "

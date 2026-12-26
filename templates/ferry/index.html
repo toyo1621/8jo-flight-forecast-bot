@@ -124,6 +124,13 @@
   </section>
 </dialog>
 {% endif %}
+<section class="analysis-links" aria-labelledby="sea-trends-title">
+  <h2 id="sea-trends-title">データから見る欠航傾向</h2>
+  <nav aria-label="八丈島着の海況別の欠航傾向">
+    <a href="trends/">八丈島着　波高 × 海面気圧</a>
+    <a href="trends/#period">八丈島着　波高 × 波周期</a>
+  </nav>
+</section>
 <footer class="ferry-footer">
   <p>当日の入出港・欠航情報　<a href="https://www.tokaikisen.co.jp/schedule/" rel="noreferrer">東海汽船の運航状況</a>を更新時に照合。現地の変更は反映まで時間がかかります。</p>
   <p>三御八航路の運航情報・時刻表　<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船</a>（<a href="https://www.odpt.org/" rel="noreferrer">公共交通オープンデータセンター</a>提供、当サイトで加工）{% if odpt_checked %}　時刻表取得 {{ odpt_timetable_at or updated_at }}（日本時間）{% endif %}</p>
