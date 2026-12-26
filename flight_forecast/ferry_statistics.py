@@ -16,8 +16,10 @@ from flight_forecast.wind_statistics import (
 # Lower bounds are inclusive. Keep the tails together where records are scarce.
 WAVE_HEIGHTS = (1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
 FINE_HEIGHTS = tuple(i / 4 for i in range(4, 17))
-PRESSURES = (1010, 1015, 1020, 1025)
-PERIODS = (7, 8, 9)
+PRESSURES = (1010, 1015, 1020)
+# Rounded terciles of the 935 forecast periods (6.94 and 7.95 seconds).
+PERIODS = (7, 8)
+LOW_WAVE_LIMIT = 2.5
 
 
 def _statistics_rows():
@@ -94,6 +96,10 @@ def build_ferry_cancellation_summary():
         raise ValueError("Invalid Hachijo ferry history")
     cancelled = sum(record["cancel"] for record in records)
     first, last = min(dates), max(dates)
+    period = _measure(records, "hachijo_s", PERIODS)
+    # Pool the voyages, not the percentages of the individual wave-height bands.
+    period["low_waves"] = _matrix(records, "hachijo_s", PERIODS, (LOW_WAVE_LIMIT,))[0]
+    period["low_wave_limit"] = LOW_WAVE_LIMIT
     return {
         "first_date": first.isoformat(),
         "last_date": last.isoformat(),
@@ -105,5 +111,5 @@ def build_ferry_cancellation_summary():
         "minimum_sample": MINIMUM_PUBLIC_SAMPLE,
         "limited_sample": LIMITED_SAMPLE,
         "pressure": _measure(records, "hachijo_msl_hpa", PRESSURES),
-        "period": _measure(records, "hachijo_s", PERIODS),
+        "period": period,
     }
