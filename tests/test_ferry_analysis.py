@@ -174,17 +174,25 @@ def test_report_does_not_write_or_collect(monkeypatch):
 
 
 def test_report_all_adds_the_prospective_mikura_comparison(monkeypatch, capsys):
-    query = Mock(side_effect=[([], 0), ([{"paired_calls": 2, "v3_new_misses": 1}], 0)])
+    query = Mock(
+        side_effect=[([], 0), ([{"paired_calls": 2, "v3_new_misses": 1}], 0), ([], 0)]
+    )
     monkeypatch.setattr(storage, "query", query)
     client = Mock()
     run.run(client, NOW, "report-all")
 
     assert client.mock_calls == []
-    assert query.call_count == 2
-    _, sql, params = query.call_args.args
+    assert query.call_count == 3
+    _, sql, params = query.call_args_list[1].args
     assert sql == (run.ROOT / "mikura_v3.sql").read_text(encoding="utf-8")
     assert {param.name: param.value for param in params} == {
         "start": run.MIKURA_V3_FIRST_ARRIVAL,
         "end": NOW.date() - timedelta(days=1),
     }
     assert "MIKURA_V3_METRICS" in capsys.readouterr().out
+    _, sql, params = query.call_args_list[2].args
+    assert sql == (run.ROOT / "weighted.sql").read_text(encoding="utf-8")
+    assert {p.name: p.value.isoformat() for p in params} == {
+        "start": "2026-12-28",
+        "end": "2026-12-30",
+    }

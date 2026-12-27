@@ -19,6 +19,7 @@ from flight_forecast.ferry_islands import (
 )
 from flight_forecast.ferry_model import ferry_score
 from flight_forecast.ferry_trial import MIKURA_V2_KEY, MIYAKE_KEY
+from ops.ferry_analysis import weighted
 
 NAMES = {"hachijo": "八丈島", "miyake": "三宅島", "mikura": "御蔵島"}
 SLUGS = {"hachijo": "hachijojima", "miyake": "miyakejima", "mikura": "mikurasima"}
@@ -234,6 +235,7 @@ def forecast(trip, captured, now, cache, source, revision):
                     **trial,
                 )
             )
+            weighted.add_score(calls[-1], trip, points, inputs)
     return calls, seas
 
 
