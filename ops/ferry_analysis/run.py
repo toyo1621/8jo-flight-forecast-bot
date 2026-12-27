@@ -13,7 +13,7 @@ from google.api_core.exceptions import GoogleAPICallError
 from google.cloud import bigquery
 
 from flight_forecast.app_config import JST
-from ops.ferry_analysis import records, storage
+from ops.ferry_analysis import records, storage, weighted
 
 ROOT = Path(__file__).parent
 CACHE = Path(".cache/ferry_departures.json")
@@ -77,6 +77,20 @@ def report(client, today, group_by="all"):
         print("METRICS", json.dumps(dict(r.items()), default=str))
     if group_by == "all":
         report_mikura_v3(client, today)
+        report_weighted(client, today)
+
+
+def report_weighted(client, today):
+    first = max(weighted.FIRST_ARRIVAL, today - timedelta(days=365))
+    last = today - timedelta(days=1)
+    if first > last:
+        print("WEIGHTED_V1", "first_arrival", first.isoformat(), "awaiting outcomes")
+        return
+    sql = (ROOT / "weighted.sql").read_text(encoding="utf-8")
+    stats, _ = storage.query(client, sql, storage.dates(first, last))
+    print("WEIGHTED_V1", "first_arrival", first.isoformat(), "groups", len(stats))
+    for row in stats:
+        print("WEIGHTED_V1_METRICS", json.dumps(dict(row.items()), default=str))
 
 
 def report_mikura_v3(client, today):
@@ -123,6 +137,10 @@ def run(client, now, mode):
         storage.merge(client, "sea", seas)
         storage.merge(client, "predictions", calls)
         print("TRIAL calls", sum(c.get("trial_risk") is not None for c in calls))
+        print(
+            "WEIGHTED_V1 snapshots",
+            sum(weighted.FIELD in json.loads(c.get("components", "{}")) for c in calls),
+        )
     except (
         GoogleAPICallError,
         OSError,
