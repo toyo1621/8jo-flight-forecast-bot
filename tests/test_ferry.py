@@ -179,6 +179,9 @@ def test_arrival_days_across_year_boundary_and_long_range_numbers():
     ):
         html = render_ferry(now, "https://example.org/project/38/")
     assert '<link rel="canonical" href="https://example.org/project/38/">' in html
+    assert html.count("お問い合わせフォーム（Googleフォーム）を開く") == 1
+    assert "過去7日間のアクセス数" in html and "現在取得できません" in html
+    assert "data-cf-beacon" in html
     assert "三御八航路" in html
     assert "「あ、しばらく船来てないんだ」" in html
     assert "それだけでホッとします。" in html
