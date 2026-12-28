@@ -60,8 +60,9 @@ def test_split_publication(phase, tmp_path):
     assert 'href="/static/ferry/trends.css?' in trends and (ship / "static/ferry/trends.css").is_file()
     assert 'href="/static/styles.css?' in trends and (ship / "static/styles.css").is_file()
 
-    def serve(url, timeout):
-        path, query = url.split("?", 1)
+    def serve(request, timeout):
+        assert request.get_header("User-agent") == "8jo-flight-forecast-verifier/1"
+        path, query = request.full_url.split("?", 1)
         if path.startswith(LEGACY):
             path = site + path.removeprefix(LEGACY)
         if path.startswith(FERRY):
