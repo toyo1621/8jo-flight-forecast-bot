@@ -3,14 +3,16 @@
 import json
 import time
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from flight_forecast.domains import FERRY, LEGACY
 
 
 def read_public(url, *, expected_url=None):
     query = f"?check={time.time_ns()}"
-    with urlopen(url + query, timeout=15) as response:
+    # Cloudflare rejects the default Python-urllib agent with error 1010.
+    request = Request(url + query, headers={"User-Agent": "8jo-flight-forecast-verifier/1"})
+    with urlopen(request, timeout=15) as response:
         if response.status != 200 or response.url != (expected_url or url) + query:
             raise ValueError(f"Unexpected response or redirect at {url}")
         return response.read().decode()
