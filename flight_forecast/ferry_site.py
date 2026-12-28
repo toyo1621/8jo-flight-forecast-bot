@@ -8,6 +8,11 @@ from urllib.parse import urlsplit
 from flight_forecast.domains import FERRY, FERRY_URL, SITE_URL
 
 
+def _preview(html):
+    html = html.replace('content="index,follow"', 'content="noindex,follow"')
+    return re.sub(r'<script\b[^>]*\bdata-cf-beacon=[^>]*></script>', "", html)
+
+
 def export_ferry(source, target, html, trends_html, manifest):
     from flight_forecast.build_static import write_search_assets
 
@@ -17,7 +22,7 @@ def export_ferry(source, target, html, trends_html, manifest):
         "@context": "https://schema.org",
         "@type": "WebSite",
         "name": "三御八航路 運航の目安",
-        "url": FERRY,
+        "url": FERRY_URL,
     }
     html = re.sub(
         r'<script type="application/ld\+json">.*?</script>',
@@ -31,18 +36,20 @@ def export_ferry(source, target, html, trends_html, manifest):
     html = html.replace("../static/", "/static/").replace(
         'href="../"', f'href="{SITE_URL}"'
     )
+    identity = f'<meta name="forecast-artifact-id" content="{manifest["artifact_id"]}">'
     html = html.replace(
         "</head>",
-        f'<meta property="og:url" content="{FERRY}">'
+        f'<meta property="og:url" content="{FERRY_URL}">'
         '<meta property="og:title" content="三御八航路 運航の目安">'
-        f'<meta name="forecast-artifact-id" content="{manifest["artifact_id"]}"></head>',
+        f"{identity}</head>",
     )
     # The trends page is one level deeper than the board. Its ../ link
     # stays relative so it goes back to the ferry site, not to the flights.
     trends_html = trends_html.replace("../../static/", "/static/")
+    trends_html = trends_html.replace("</head>", f"{identity}</head>")
     if preview:
-        trends_html = trends_html.replace('content="index,follow"', 'content="noindex,follow"')
-        html = html.replace('content="index,follow"', 'content="noindex,follow"')
+        trends_html = _preview(trends_html)
+        html = _preview(html)
     if f'<link rel="canonical" href="{FERRY_URL}">' not in html or "../static/" in html:
         raise ValueError("Invalid ferry canonical or asset path")
     if f'<link rel="canonical" href="{FERRY_URL}trends/">' not in trends_html or "../static/" in trends_html:

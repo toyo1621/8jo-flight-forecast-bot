@@ -2,10 +2,30 @@ import json
 import os
 import subprocess
 import sys
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from flight_forecast.domains import FERRY, FLIGHT, LEGACY, sites
+from flight_forecast.verify_domains import check
+from flight_forecast.verify_ferry import read_public
+
+
+def test_public_hosts_and_default_phase():
+    assert sites("") == sites("preview") == (LEGACY, LEGACY + "38/")
+    assert sites("ferry") == (LEGACY, "https://38score.8jo.app/")
+    assert sites("both") == ("https://flights.8jo.app/", "https://38score.8jo.app/")
+    with pytest.raises(ValueError):
+        sites("invalid")
+
+
+def test_public_check_rejects_lost_query_or_wrong_path():
+    with patch("flight_forecast.verify_ferry.urlopen") as fetch:
+        response = fetch.return_value.__enter__.return_value
+        response.status = 200
+        response.url = FLIGHT
+        with pytest.raises(ValueError, match="redirect"):
+            read_public(LEGACY + "38/", expected_url=FLIGHT + "38/")
 
 
 @pytest.mark.parametrize("phase", ["preview", "ferry", "both"])
@@ -31,10 +51,35 @@ def test_split_publication(phase, tmp_path):
     assert f'name="forecast-artifact-id" content="{identity}"' in board
     trends = (ship / "trends/index.html").read_text()
     original = (flight / "38/trends/index.html").read_text()
+    assert f'name="forecast-artifact-id" content="{identity}"' in trends
+    for page in board, trends:
+        assert page.count("data-cf-beacon=") == (0 if phase == "preview" else 1)
+    assert f'property="og:url" content="{canonical}"' in board
     assert f'rel="canonical" href="{canonical}trends/"' in trends
     assert 'href="trends/"' in board and 'href="../"' in trends
     assert 'href="/static/ferry/trends.css?' in trends and (ship / "static/ferry/trends.css").is_file()
     assert 'href="/static/styles.css?' in trends and (ship / "static/styles.css").is_file()
+
+    def serve(url, timeout):
+        path, query = url.split("?", 1)
+        if path.startswith(LEGACY):
+            path = site + path.removeprefix(LEGACY)
+        if path.startswith(FERRY):
+            file = ship / path.removeprefix(FERRY)
+        else:
+            file = flight / path.removeprefix(site)
+        if file.is_dir():
+            file = file / "index.html"
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.url = path + "?" + query
+        response.read.return_value = file.read_bytes()
+        return response
+
+    with patch("flight_forecast.verify_ferry.urlopen", side_effect=serve):
+        assert check(phase) == identity
+
     if phase == "preview":
         assert "noindex" in trends and "noindex" not in original
         assert 'id="pressure"' in original and 'id="period"' in original
@@ -45,8 +90,12 @@ def test_split_publication(phase, tmp_path):
         return
     assert "noindex" not in trends and FERRY + "trends/" in (ship / "sitemap.xml").read_text()
     assert f'location.replace("{FERRY}trends/" + location.search + location.hash)' in original
+    assert f'content="0;url={FERRY}trends/"' in original
+    assert "data-cf-beacon" not in original
     for path in ("38", "ferry"):
         redirect = (flight / path / "index.html").read_text()
+        assert "data-cf-beacon" not in redirect
+        assert f'rel="canonical" href="{FERRY}"' in redirect
         assert f'location.replace("{FERRY}" + location.search + location.hash)' in redirect
         assert f'content="0;url={FERRY}"' in redirect
     assert FERRY in (flight / "index.html").read_text()

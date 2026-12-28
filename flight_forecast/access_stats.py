@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import requests
 
 from flight_forecast.app_config import JST
-from flight_forecast.domains import FERRY, LEGACY, sites
+from flight_forecast.domains import FERRY, FLIGHT, LEGACY, sites
 
 GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql"
 DEFAULT_HOST = "toyo1621.github.io"
@@ -257,7 +257,7 @@ def fetch_from_environment(today=None):
     today = today or datetime.now(JST).date()
     host = os.getenv("CLOUDFLARE_ANALYTICS_HOST", DEFAULT_HOST)
     pattern = os.getenv("CLOUDFLARE_ANALYTICS_PATH", DEFAULT_PATH_PATTERN)
-    _, ferry_url = sites(os.getenv("SCORE_DOMAINS", ""))
+    flight_url, ferry_url = sites(os.getenv("SCORE_DOMAINS", ""))
 
     # On GitHub Pages both boards share a host. Group once per JST day,
     # keep only the two totals and never cache or publish the paths.
@@ -265,19 +265,24 @@ def fetch_from_environment(today=None):
     def counts(day, hostname, path_pattern):
         return _fetch_daily_counts(day, account_id, api_token, hostname, path_pattern)
 
+    def views(day, board, url):
+        # Cutover can fall in the middle of a JST day. Only the actual
+        # content pages carry a beacon (never previews or redirects).
+        if url in (FLIGHT, FERRY):
+            old = counts(day, DEFAULT_HOST, DEFAULT_PATH_PATTERN)[board]
+            return old + counts(day, urlsplit(url).hostname, "/%")[board]
+        return counts(day, host, pattern)[board]
+
     flight = build_access_stats(
         today=today,
         tracking_started_on=os.getenv("CLOUDFLARE_ANALYTICS_START_DATE"),
-        fetcher=lambda day: counts(day, host, pattern)["flight"],
-    )
-    ferry_host, ferry_pattern = (
-        (FERRY_HOST, "/%") if ferry_url == FERRY else (host, pattern)
+        fetcher=lambda day: views(day, "flight", flight_url),
     )
     try:
         flight["ferry"] = build_access_stats(
             today=today,
             tracking_started_on=FERRY_TRACKING_START,
-            fetcher=lambda day: counts(day, ferry_host, ferry_pattern)["ferry"],
+            fetcher=lambda day: views(day, "ferry", ferry_url),
         )
         # The first build runs before the beacon can record any visits.
         current = flight["ferry"]["days"][-1]

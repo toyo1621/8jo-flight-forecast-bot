@@ -10,7 +10,7 @@ from urllib.request import urlopen
 
 SITE = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
 if os.getenv("SCORE_DOMAINS") == "both":
-    SITE = "https://flightscore.8jo.app/"
+    SITE = "https://flights.8jo.app/"
 JST = timezone(timedelta(hours=9))
 WIDTH = 980
 CARD_DAYS = 3
