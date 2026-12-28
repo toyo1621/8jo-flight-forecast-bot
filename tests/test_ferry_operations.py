@@ -521,3 +521,85 @@ def test_tomorrow_morning_banner_never_applies_to_the_afternoon(status, event):
             assert event in first
             assert first.count("sea-models") == (0 if slug == "hachijo" else 1)
     assert overview.count('class="call-score') == (2 if status == "欠航発表済み" else 5)
+
+
+def test_evening_recheck_displays_three_separate_inbound_decisions():
+    from flight_forecast.ferry import _with_operations, render_ferry
+    from flight_forecast.ferry_odpt import (
+        CANCELLED,
+        DISPLAY_LIMIT,
+        REVIEW,
+        Notice,
+        Report,
+    )
+    from flight_forecast.web_app import app
+    from tests.test_ferry import weather
+
+    now = NOW.replace(hour=22, minute=3)
+    issued = NOW.replace(hour=18, minute=50)
+    night = {"origin": "東京発（今晩）発", "issued": "18:50", "port": "---"}
+    html = (
+        board(**night, status="", icon="attention", note="接岸できない場合があります。")
+        + board(
+            **night,
+            island="Mikurashima",
+            title="御蔵島行き",
+            status="欠航",
+            icon="ng",
+            note="現地海上不良の為",
+        )
+        + board(**night, island="Hachijojima", title="八丈島行き", note="")
+    )
+    rows = ops.parse_operations(html, now, revalidated=True)
+    report = _with_operations(Report(), rows, now)
+    plan = report.notices[TOMORROW]
+    assert plan == Notice("就航予定", issued, int(now.timestamp()) + DISPLAY_LIMIT)
+    assert report.calls[TOMORROW, "miyake", "am"].status == "条件付き運航"
+    assert report.calls[TOMORROW, "mikura", "am"].status == CANCELLED
+    assert not _with_operations(Report(), rows, now + timedelta(minutes=75)).notices
+    for status in (CANCELLED, REVIEW):
+        alert = Report(notices={TOMORROW: Notice(status, now, plan.until)})
+        assert _with_operations(alert, rows, now).notices == alert.notices
+
+    with (
+        app.app_context(),
+        patch(
+            "flight_forecast.ferry.fetch_ferry_weather",
+            return_value=weather(now.date()),
+        ),
+        patch("flight_forecast.ferry.load_report", return_value=Report()),
+    ):
+        page = render_ferry(now, "/", operations=rows)
+    table = page.split(f'data-overview-date="{TOMORROW}"')[1].split("</table>")[0]
+    for slug, status in (
+        ("miyake", "条件付き運航"),
+        ("mikura", CANCELLED),
+        ("hachijo", "就航予定"),
+    ):
+        assert table.count(status) == 1
+        panel = page.split(f'id="island-{slug}"')[1].split('id="island-')[0]
+        banner = panel.split('class="arrival-news')[1].split("</div>")[0]
+        assert f"<strong>{status}</strong>" in banner
+    assert "運航済み" not in table and "未確認" not in table
+
+
+def test_evening_plan_recheck_requires_unambiguous_fresh_inbound_confirmation():
+    now = NOW.replace(hour=22)
+    night = {"issued": "18:50", "origin": "東京発（今晩）発", "note": "", "port": "---"}
+    row = board(**night)
+    assert not ops.parse_operations(row, now)
+    for changes in (
+        {"issued": "16:59"},
+        {"icon": "attention"},
+        {"status": ""},
+        {"note": "条件付き"},
+        {"note": "12/24(木)発便"},
+        {"origin": "東京発（昨晩）発"},
+        {"ship": 2400},
+        {"clock": "23:00"},
+    ):
+        assert not ops.parse_operations(
+            board(**(night | changes)), now, revalidated=True
+        )
+    assert not ops.parse_operations(row + row, now, revalidated=True)
+    assert not ops.parse_operations(row, now + timedelta(days=1), revalidated=True)

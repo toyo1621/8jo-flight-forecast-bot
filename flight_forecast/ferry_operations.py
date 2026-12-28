@@ -227,6 +227,18 @@ def _resolve(row, now, revalidated):
             stamp = f"{int(hour):02d}:{minute}"
             if "20:00" <= stamp <= issued.strftime("%H:%M"):
                 return key, Operation("出港済み", issued, event="竹芝 " + stamp)
+    # A plain affirmative decision on tonight's 3400 may stay unchanged
+    # after the operator's normal 17:00 decision. Renew the plan only,
+    # never an arrival record or an early / qualified announcement.
+    if (
+        verified_at
+        and arrival > issued.date()
+        and issued.hour >= 17
+        and status == "就航"
+        and icon == "icon--ok"
+        and _DEPARTURE.sub("", note).strip() in ("", "---")
+    ):
+        return key, Operation("就航予定", issued, port, verified_at=verified_at)
     event = ""
     # 就航 also appears before docking. Never use a planned time as an actual.
     # Require a leading local event. Later times may refer to Tokyo or
