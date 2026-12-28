@@ -179,7 +179,7 @@ test("migration checks the paired ferry publication without GitHub credentials",
       };
       assert.equal((await publicationDue(now, get, phase)).due, id !== "same");
       assert.deepEqual(hosts, [
-        phase === "both" ? "flightscore.8jo.app" : "toyo1621.github.io", "38score.8jo.app",
+        phase === "both" ? "flights.8jo.app" : "toyo1621.github.io", "38score.8jo.app",
       ]);
     }
   }

@@ -29,7 +29,7 @@ function timestamp(value) {
 export async function publicationDue(now = new Date(), fetcher = fetch, phase = "", { checkFerry = false } = {}) {
   const slot = publicationSlot(now);
   try {
-    const base = phase === "both" ? "https://flightscore.8jo.app/api/v1/forecast.json" : FEED_URL;
+    const base = phase === "both" ? "https://flights.8jo.app/api/v1/forecast.json" : FEED_URL;
     const query = "?check=" + Math.floor(now / (5 * MINUTE));
     const feed = await getJson(fetcher, base + query);
     const updated = timestamp(feed?.updated_at);

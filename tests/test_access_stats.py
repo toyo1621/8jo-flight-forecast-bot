@@ -164,12 +164,6 @@ def _analytics(monkeypatch, phase=""):
     for key, val in {
         "CLOUDFLARE_ACCOUNT_ID": "example",
         "CLOUDFLARE_ANALYTICS_API_TOKEN": "api-secret",
-        "CLOUDFLARE_ANALYTICS_HOST": "flightscore.8jo.app"
-        if phase == "both"
-        else "toyo1621.github.io",
-        "CLOUDFLARE_ANALYTICS_PATH": "/%"
-        if phase == "both"
-        else "/8jo-flight-forecast-bot%",
         "SCORE_DOMAINS": phase,
     }.items():
         monkeypatch.setenv(key, val)
@@ -182,7 +176,7 @@ def _analytics(monkeypatch, phase=""):
         assert "requestPath" in json["query"]
         if variables["host"] == "38score.8jo.app":
             paths = [("/", 5), ("/trends/", 7)]
-        elif variables["host"] == "flightscore.8jo.app":
+        elif variables["host"] == "flights.8jo.app":
             paths = [("/", 11)]
         else:
             prefix = "/8jo-flight-forecast-bot/"
@@ -209,12 +203,15 @@ def test_ferry_and_flight_views_are_separate_even_on_shared_host(monkeypatch, ph
     calls = _analytics(monkeypatch, phase)
     data = fetch_from_environment(today=date(2026, 12, 28))
     split = phase in ("ferry", "both")
-    assert len(calls) == (8 if split else 7)
+    assert len(calls) == 7 + int(split) + (7 if phase == "both" else 0)
+    assert calls.count(("toyo1621.github.io", "/8jo-flight-forecast-bot%")) == 7
     if split:
         assert calls[-1] == ("38score.8jo.app", "/%")
-    assert [row["pageviews"] for row in data["days"]] == [11] * 7
+    assert [row["pageviews"] for row in data["days"]] == [
+        22 if phase == "both" else 11
+    ] * 7
     assert [row["pageviews"] for row in data["ferry"]["days"]] == [None] * 6 + [
-        12 if split else 7
+        19 if split else 7
     ]
     assert "api-secret" not in json.dumps(data) and "requestPath" not in json.dumps(
         data
@@ -231,7 +228,7 @@ def test_ferry_outage_preserves_only_its_own_counts(monkeypatch, tmp_path):
     def counts(day, account_id, api_token, host, pattern):
         if host == "38score.8jo.app":
             raise ValueError("offline")
-        return {"flight": 45, "ferry": 0}
+        return {"flight": 45 if host == "flights.8jo.app" else 0, "ferry": 0}
 
     monkeypatch.setattr("flight_forecast.access_stats._fetch_daily_counts", counts)
     data = fetch_from_environment(today=date(2027, 1, 5))
@@ -242,7 +239,7 @@ def test_ferry_outage_preserves_only_its_own_counts(monkeypatch, tmp_path):
     assert data["ferry"]["generated_at"] == full["ferry"]["generated_at"]
     fallback = mark_access_stats_stale()
     assert fallback["status"] == fallback["ferry"]["status"] == "stale"
-    assert fallback["ferry"]["days"][-1]["pageviews"] == 12
+    assert fallback["ferry"]["days"][-1]["pageviews"] == 19
     path.write_text(json.dumps({"days": full["days"]}))
     assert (
         fetch_from_environment(today=date(2027, 1, 5))["ferry"]["status"]

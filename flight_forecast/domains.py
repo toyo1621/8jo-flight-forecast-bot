@@ -3,7 +3,7 @@
 import os
 
 LEGACY = "https://toyo1621.github.io/8jo-flight-forecast-bot/"
-FLIGHT = "https://flightscore.8jo.app/"
+FLIGHT = "https://flights.8jo.app/"
 FERRY = "https://38score.8jo.app/"
 
 

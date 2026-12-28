@@ -5,21 +5,34 @@ import time
 from pathlib import Path
 from urllib.request import urlopen
 
-from flight_forecast.domains import FERRY
+from flight_forecast.domains import FERRY, LEGACY
 
 
-def verify(artifact_id):
-    for path in ("build-manifest.json", ""):
-        url = f"{FERRY}{path}?check={time.time_ns()}"
-        with urlopen(url, timeout=10) as response:
-            body = response.read().decode()
-            if response.url != url:
-                raise ValueError("Unexpected ferry redirect")
-        if path:
-            if json.loads(body)["artifact_id"] != artifact_id:
-                raise ValueError("Ferry manifest out of date")
-        elif f'name="forecast-artifact-id" content="{artifact_id}"' not in body:
-            raise ValueError("Ferry HTML out of date")
+def read_public(url, *, expected_url=None):
+    query = f"?check={time.time_ns()}"
+    with urlopen(url + query, timeout=15) as response:
+        if response.status != 200 or response.url != (expected_url or url) + query:
+            raise ValueError(f"Unexpected response or redirect at {url}")
+        return response.read().decode()
+
+
+def verify(artifact_id, *, preview=False):
+    canonical = LEGACY + "38/" if preview else FERRY
+    robots = "noindex,follow" if preview else "index,follow"
+    if (
+        json.loads(read_public(FERRY + "build-manifest.json"))["artifact_id"]
+        != artifact_id
+    ):
+        raise ValueError("Ferry manifest out of date")
+    for path in ("", "trends/"):
+        body = read_public(FERRY + path)
+        for tag in (
+            f'name="forecast-artifact-id" content="{artifact_id}"',
+            f'rel="canonical" href="{canonical}{path}"',
+            f'name="robots" content="{robots}"',
+        ):
+            if tag not in body:
+                raise ValueError(f"Invalid {FERRY}{path} metadata: {tag}")
 
 
 if __name__ == "__main__":
