@@ -2,17 +2,25 @@ import json
 import os
 import sys
 from datetime import date, datetime, time, timedelta, timezone
+from functools import cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
 from flight_forecast.app_config import JST
+from flight_forecast.domains import FERRY, LEGACY, sites
 
 GRAPHQL_URL = "https://api.cloudflare.com/client/v4/graphql"
 DEFAULT_HOST = "toyo1621.github.io"
 DEFAULT_PATH_PATTERN = "/8jo-flight-forecast-bot%"
+FERRY_PATH = urlsplit(LEGACY).path + "38/"
+FERRY_HOST = urlsplit(FERRY).hostname
+FERRY_TRACKING_START = "2026-12-28"
 ACCESS_STATS_DAYS = 7
-DEFAULT_ACCESS_STATS_FILE = Path(__file__).resolve().parent.parent / ".cache" / "access_stats.json"
+DEFAULT_ACCESS_STATS_FILE = (
+    Path(__file__).resolve().parent.parent / ".cache" / "access_stats.json"
+)
 UTC = timezone.utc
 ACCESS_STATS_STATUSES = {"available", "stale", "unavailable"}
 
@@ -28,11 +36,11 @@ query DailyPageViews($accountTag: string, $start: Time, $end: Time, $host: strin
           requestPath_like: $path
         }
         limit: 10000
-        orderBy: [datetimeMinute_ASC]
+        orderBy: [count_DESC]
       ) {
         count
         dimensions {
-          datetimeMinute
+          requestPath
         }
       }
     }
@@ -49,7 +57,7 @@ def _utc_window_for_jst_day(day):
     ).replace("+00:00", "Z")
 
 
-def _pageview_count(payload):
+def _pageview_counts(payload, host):
     if not isinstance(payload, dict):
         raise TypeError("Cloudflare Analyticsの応答形式が正しくありません。")
     if payload.get("errors"):
@@ -62,22 +70,32 @@ def _pageview_count(payload):
     if not isinstance(accounts, list) or len(accounts) != 1:
         raise ValueError("Cloudflare Analyticsのアカウント応答が正しくありません。")
 
-    groups = accounts[0].get("rumPageloadEventsAdaptiveGroups", [])
+    groups = accounts[0].get("rumPageloadEventsAdaptiveGroups")
     if not isinstance(groups, list):
         raise TypeError("Cloudflare Analyticsの日別データが正しくありません。")
+    if len(groups) >= 10000:
+        raise ValueError("Cloudflare Analyticsの日別データが取得上限に達しました。")
 
-    total = 0
+    totals = {"flight": 0, "ferry": 0}
     for group in groups:
         if not isinstance(group, dict):
             raise TypeError("Cloudflare Analyticsの集計行が正しくありません。")
-        count = group.get("count", 0)
+        count = group.get("count")
         if isinstance(count, bool) or not isinstance(count, (int, float)) or count < 0:
             raise ValueError("Cloudflare Analyticsのアクセス数が正しくありません。")
-        total += int(count)
-    return total
+        dimensions = group.get("dimensions")
+        path = dimensions.get("requestPath") if isinstance(dimensions, dict) else None
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise ValueError("Cloudflare Analyticsのページパスが正しくありません。")
+        ferry = host == FERRY_HOST or (
+            host == DEFAULT_HOST
+            and (path == FERRY_PATH.rstrip("/") or path.startswith(FERRY_PATH))
+        )
+        totals["ferry" if ferry else "flight"] += int(count)
+    return totals
 
 
-def fetch_daily_pageviews(
+def _fetch_daily_counts(
     day,
     account_id,
     api_token,
@@ -105,7 +123,19 @@ def fetch_daily_pageviews(
         timeout=20,
     )
     response.raise_for_status()
-    return _pageview_count(response.json())
+    return _pageview_counts(response.json(), host)
+
+
+def fetch_daily_pageviews(
+    day,
+    account_id,
+    api_token,
+    host=DEFAULT_HOST,
+    path_pattern=DEFAULT_PATH_PATTERN,
+    session=None,
+):
+    counts = _fetch_daily_counts(day, account_id, api_token, host, path_pattern, session)
+    return counts["ferry" if host == FERRY_HOST else "flight"]
 
 
 def _parse_date(value):
@@ -176,6 +206,9 @@ def load_access_stats(path=None):
     if not isinstance(payload, dict) or not isinstance(payload.get("days"), list):
         return _default_access_stats()
     normalized = dict(payload)
+    ferry = normalized.get("ferry")
+    if not isinstance(ferry, dict) or not isinstance(ferry.get("days"), list):
+        normalized.pop("ferry", None)
     status = normalized.get("status")
     if status not in ACCESS_STATS_STATUSES:
         status = "available" if normalized["days"] else "unavailable"
@@ -187,13 +220,13 @@ def load_access_stats(path=None):
 def write_access_stats(payload, path=None):
     path = Path(path) if path is not None else DEFAULT_ACCESS_STATS_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
-def mark_access_stats_stale(path=None):
-    """Keep the last successful counts visible while recording API failure."""
-    payload = load_access_stats(path)
-    if payload["days"]:
+def _stale(payload):
+    if payload.get("days"):
         payload["status"] = "stale"
         payload["status_reason"] = "cloudflare_unavailable"
         payload["stale_at"] = datetime.now(JST).isoformat(timespec="minutes")
@@ -202,22 +235,58 @@ def mark_access_stats_stale(path=None):
             status="unavailable", status_reason="cloudflare_unavailable"
         )
         payload["checked_at"] = datetime.now(JST).isoformat(timespec="minutes")
+    return payload
+
+
+def mark_access_stats_stale(path=None):
+    """Keep the last successful counts visible while recording API failure."""
+    payload = load_access_stats(path)
+    ferry = payload.pop("ferry", None)
+    payload = _stale(payload)
+    if ferry is not None:
+        payload["ferry"] = _stale(ferry)
     write_access_stats(payload, path)
     return payload
 
 
-def fetch_from_environment():
+def fetch_from_environment(today=None):
     account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID")
     api_token = os.getenv("CLOUDFLARE_ANALYTICS_API_TOKEN")
     if not account_id or not api_token:
         raise ValueError("Cloudflare Analytics用の環境変数が設定されていません。")
-    return build_access_stats(
+    today = today or datetime.now(JST).date()
+    host = os.getenv("CLOUDFLARE_ANALYTICS_HOST", DEFAULT_HOST)
+    pattern = os.getenv("CLOUDFLARE_ANALYTICS_PATH", DEFAULT_PATH_PATTERN)
+    _, ferry_url = sites(os.getenv("SCORE_DOMAINS", ""))
+
+    # On GitHub Pages both boards share a host. Group once per JST day,
+    # keep only the two totals and never cache or publish the paths.
+    @cache
+    def counts(day, hostname, path_pattern):
+        return _fetch_daily_counts(day, account_id, api_token, hostname, path_pattern)
+
+    flight = build_access_stats(
+        today=today,
         tracking_started_on=os.getenv("CLOUDFLARE_ANALYTICS_START_DATE"),
-        account_id=account_id,
-        api_token=api_token,
-        host=os.getenv("CLOUDFLARE_ANALYTICS_HOST", DEFAULT_HOST),
-        path_pattern=os.getenv("CLOUDFLARE_ANALYTICS_PATH", DEFAULT_PATH_PATTERN),
+        fetcher=lambda day: counts(day, host, pattern)["flight"],
     )
+    ferry_host, ferry_pattern = (
+        (FERRY_HOST, "/%") if ferry_url == FERRY else (host, pattern)
+    )
+    try:
+        flight["ferry"] = build_access_stats(
+            today=today,
+            tracking_started_on=FERRY_TRACKING_START,
+            fetcher=lambda day: counts(day, ferry_host, ferry_pattern)["ferry"],
+        )
+        # The first build runs before the beacon can record any visits.
+        current = flight["ferry"]["days"][-1]
+        if current["date"] == FERRY_TRACKING_START and current["pageviews"] == 0:
+            current.update(pageviews=None, pending=True)
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        print("::warning::船のアクセス数を取得できませんでした。")
+        flight["ferry"] = _stale(load_access_stats().get("ferry", {}))
+    return flight
 
 
 if __name__ == "__main__":

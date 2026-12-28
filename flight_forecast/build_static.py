@@ -236,6 +236,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
     visibility_summary = build_visibility_cancellation_summary(fetch_visibility_history())
     print(f"視程・低層雲量・降水量別に {visibility_summary['confirmed_count']} 件の確定実績を確認しました。")
     access_stats = load_access_stats()
+    ferry_stats = access_stats.get("ferry", {})
     updated_at = format_forecast_timestamp(bundle.get("data_updated_at")) or "取得時刻不明"
     current_days = [day for day in days if day["date"] >= today_iso]
     board = build_forecast_board(current_days, today)
@@ -643,6 +644,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         ferry_html = render_ferry(
             ferry_time,
             FERRY_URL,
+            access_stats=ferry_stats,
             breadcrumbs=breadcrumb_schema(("トップ", SITE_URL), ("三御八航路 運航の目安", None)),
             cache=FERRY_CACHE if live_build else None,
             operations=load_operations(ferry_time) if live_build else None,
@@ -655,6 +657,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         )
         trends_html = render_template(
             "ferry/trends.html",
+            access_stats=ferry_stats,
             summary=sea_history,
             description=sea_description,
             page_url=FERRY_TRENDS_URL,

@@ -9,6 +9,7 @@
   <link rel="canonical" href="{{ page_url }}">
   <title>八丈島着の大型客船の欠航傾向｜海況・連続欠航・月別実績｜三御八航路</title>
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
+  {% include "_analytics_beacon.html" %}
   <link rel="stylesheet" href="../../static/styles.css?v=20261226-wind-directions">
   <link rel="stylesheet" href="../../static/ferry/trends.css?v=4">
 </head>
@@ -225,6 +226,7 @@
     <p lang="en">This service is based on data and products of the <a href="https://www.ecmwf.int/" rel="noreferrer">European Centre for Medium-Range Weather Forecasts (ECMWF)</a>.
     This ECMWF data is published under a Creative Commons Attribution 4.0 International (<a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>).
     ECMWF does not accept any liability whatsoever for any error or omission in the data, their availability, or for any loss or damage arising from their use.</p>
+  {% with ferry_stats=true %}{% include "_contact_stats.html" %}{% endwith %}
   </footer>
 </main>
 </body></html>

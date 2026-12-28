@@ -47,6 +47,16 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
         "prediction_generated_at": "2026-09-06T06:00:00+09:00",
         "outcome_status": "運航" if number == "ANA1891" else None,
     } for number in ("ANA1891", "ANA1893", "ANA1895")]
+    def sample_stats(count):
+        return {
+            "days": [
+                {"date": f"2026-09-0{day}", "label": f"9/{day}", "pageviews": count}
+                for day in range(1, 8)
+            ],
+            "generated_at": "2026-09-07T12:00+09:00",
+            "status": "available",
+        }
+
     with (
         patch("flight_forecast.build_static.load_forecast_bundle", return_value={
             "weather": {}, "ensembles": {}, "typhoon_impacts": {}, "notices": [],
@@ -56,7 +66,9 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
         patch("flight_forecast.build_static.save_prediction_snapshots", return_value=1),
         patch("flight_forecast.build_static.save_prediction_publication_candidates", return_value=1),
         patch("flight_forecast.build_static.fetch_published_forecast_archive", return_value=archive_rows),
-        patch("flight_forecast.build_static.load_access_stats", return_value={"days": []}),
+        patch("flight_forecast.build_static.load_access_stats", return_value={
+            **sample_stats(7891), "ferry": sample_stats(1234),
+        }),
     ):
         build_site(tmp_path, current_time=now)
     home = (tmp_path / "index.html").read_text()
@@ -80,6 +92,20 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert "BreadcrumbList" in ferry
     assert 'href="trends/"' in ferry and 'href="trends/#period"' in ferry
     trends = (tmp_path / "38/trends/index.html").read_text()
+    for page in (home, ferry, trends):
+        assert page.count("data-cf-beacon=") == 1
+        assert page.count("お問い合わせフォーム（Googleフォーム）を開く") == 1
+        assert page.count('href="https://forms.gle/7m2JsHjdi2dNe4Rk6"') == 1
+        assert 'href="https://x.com/toyo1621"' in page
+        assert 'href="https://www.instagram.com/toyo1621/"' in page
+        assert page.index('id="contact-title"') < page.index("過去7日間のアクセス数")
+        assert page.count('class="access-stat"') == 7
+    for page in (ferry, trends):
+        assert "三御八航路の運航目安と欠航傾向の合計" in page
+        assert page.count("<strong>1,234</strong>") == 7
+        assert "<strong>7,891</strong>" not in page
+    assert home.count("<strong>7,891</strong>") == 7
+    assert "<strong>1,234</strong>" not in home
     assert f'<link rel="canonical" href="{url}trends/">' in trends
     assert "2024-06-01/2026-12-25" in trends and "BreadcrumbList" in trends
     assert "2024/06/01〜2026/12/25" in trends and "3日分は除外" in trends
@@ -131,6 +157,7 @@ def test_completed_today_does_not_publish_this_months_saved_result(tmp_path):
     assert '<meta http-equiv="refresh" content="0;url=../38/">' in legacy
     assert 'href="../38/"' in legacy
     assert "ferry-app" not in legacy
+    assert "data-cf-beacon" not in legacy
     assert "大型客船はこちら" not in result
     assert 'class="analysis-links"' not in result
     assert "<h2>実際の運航結果</h2>" not in result
