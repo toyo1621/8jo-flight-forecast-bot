@@ -654,7 +654,7 @@ def test_tonight_plan_uses_the_published_deadline_without_implying_a_decision():
     )
 
 
-def test_tonight_preliminary_plans_and_odpt_review_are_visible_by_island():
+def test_tonight_plan_suppresses_duplicate_review_only_for_the_matching_island():
     from flight_forecast.ferry import _with_operations, render_ferry
     from flight_forecast.ferry_odpt import CANCELLED, REVIEW, Notice, Report
     from flight_forecast.web_app import app
@@ -697,7 +697,8 @@ def test_tonight_preliminary_plans_and_odpt_review_are_visible_by_island():
         page = render_ferry(now, "/", operations=rows)
     table = page.split(f'data-overview-date="{TOMORROW}"')[1].split("</table>")[0]
     assert table.count("出航予定") == table.count("※最終決定17：00") == 2
-    assert table.count("ODPT 天候調査中") == 1 and "最終決定 17:00" in table
+    assert "ODPT 天候調査中" not in page
+    assert table.count("天候調査中") == 1 and "最終決定 17:00" in table
     for slug in ("miyake", "mikura", "hachijo"):
         panel = page.split(f'id="island-{slug}"')[1].split('id="island-')[0]
         banner = panel.split('class="arrival-news')[1].split("</div>")[0]
@@ -705,4 +706,4 @@ def test_tonight_preliminary_plans_and_odpt_review_are_visible_by_island():
             assert "<strong>天候調査中</strong>" in banner and "出航予定" not in banner
         else:
             assert "<strong>出航予定</strong>" in banner and "※最終決定17：00" in banner
-        assert ("ODPT 天候調査中" in banner) == (slug == "hachijo")
+            assert "天候調査中" not in banner
