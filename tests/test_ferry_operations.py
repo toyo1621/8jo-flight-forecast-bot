@@ -80,7 +80,7 @@ def test_distinguish_service_day_and_port_from_date_of_call():
             "条件付き運航", issued, "底土港", "08:35 入港予定"
         ),
         (TOMORROW, "miyake", "am"): ops.Operation(
-            "天候調査中", issued, event="最終決定 17:00"
+            "天候調査中", issued, event="最終決定 17:00", decision_at=NOW.replace(hour=17)
         ),
         (TODAY, "miyake", "pm"): ops.Operation("欠航発表済み", issued, "伊ヶ谷港"),
     }
@@ -603,3 +603,106 @@ def test_evening_plan_recheck_requires_unambiguous_fresh_inbound_confirmation():
         )
     assert not ops.parse_operations(row + row, now, revalidated=True)
     assert not ops.parse_operations(row, now + timedelta(days=1), revalidated=True)
+
+
+def test_tonight_plan_uses_the_published_deadline_without_implying_a_decision():
+    from flight_forecast.ferry import _with_operations
+    from flight_forecast.ferry_odpt import DISPLAY_LIMIT, Report
+
+    night = {"origin": "東京発（今晩）発", "port": "---", "issued": "09:40"}
+    note = "出航予定　※最終決定１６：３０の運航状況をご確認ください"
+    key = TOMORROW, "miyake", "am"
+    html = board(**night, note=note)
+    now = NOW.replace(hour=10)
+    rows = ops.parse_operations(html, now)
+    assert rows[key].status == "出航予定" and rows[key].event == "※最終決定16：30"
+    assert _with_operations(Report(), rows, now).calls[key].until == (
+        int(rows[key].issued.timestamp()) + DISPLAY_LIMIT
+    )
+    deadline = NOW.replace(hour=16, minute=30)
+    later = deadline - timedelta(minutes=1)
+    assert not ops.parse_operations(html, later)
+    rows = ops.parse_operations(html, later, revalidated=True)
+    assert _with_operations(Report(), rows, later).calls[key].until == int(
+        deadline.timestamp()
+    )
+    assert not _with_operations(Report(), rows, deadline).calls
+    assert not ops.parse_operations(html, deadline, revalidated=True)
+    assert not ops.parse_operations(html + html, now)
+    for invalid in (
+        "出航予定 ※最終決定25:00",
+        "最終決定17:00",
+        note + " 条件付き",
+        "12/24(木)発便 " + note,
+    ):
+        assert not ops.parse_operations(
+            board(**night, note=invalid), now, revalidated=True
+        )
+    assert not ops.parse_operations(board(**night, note=note, ship=2400), now)
+    assert not ops.parse_operations(board(**night, note=note, icon="attention"), now)
+    assert (
+        ops.parse_operations(
+            board(**night, note=note, status="", icon="attention"), now
+        )[key].status
+        == "条件付き運航"
+    )
+    assert (
+        ops.parse_operations(board(**night, note=note, status="欠航", icon="ng"), now)[
+            key
+        ].status
+        == "欠航発表済み"
+    )
+
+
+def test_tonight_preliminary_plans_and_odpt_review_are_visible_by_island():
+    from flight_forecast.ferry import _with_operations, render_ferry
+    from flight_forecast.ferry_odpt import CANCELLED, REVIEW, Notice, Report
+    from flight_forecast.web_app import app
+    from tests.test_ferry import weather
+
+    now = NOW.replace(hour=16, minute=45)
+    deadline = int(NOW.replace(hour=17).timestamp())
+    night = {"origin": "東京発（今晩）発", "port": "---", "issued": "09:40"}
+    decision = "※最終決定17：00の運航状況をご確認ください"
+    plan = "出航予定　" + decision
+    html = (
+        board(**night, note=plan)
+        + board(
+            **night,
+            island="Mikurashima",
+            title="御蔵島行き",
+            note=decision,
+            status=REVIEW,
+            icon="pending",
+        )
+        + board(**night, island="Hachijojima", title="八丈島行き", note=plan)
+    )
+    rows = ops.parse_operations(html, now, revalidated=True)
+    odpt = Report({TOMORROW: Notice(REVIEW, now, deadline - 60)}, now)
+    report = _with_operations(odpt, rows, now)
+    assert report.notices[TOMORROW].until == deadline - 60
+    assert report.calls[TOMORROW, "miyake", "am"].until == deadline
+    assert report.calls[TOMORROW, "mikura", "am"].until == deadline
+    cancelled = Report({TOMORROW: Notice(CANCELLED, now, deadline)}, now)
+    assert _with_operations(cancelled, rows, now).notices == cancelled.notices
+
+    with (
+        app.app_context(),
+        patch(
+            "flight_forecast.ferry.fetch_ferry_weather",
+            return_value=weather(now.date()),
+        ),
+        patch("flight_forecast.ferry.load_report", return_value=odpt),
+    ):
+        page = render_ferry(now, "/", operations=rows)
+    table = page.split(f'data-overview-date="{TOMORROW}"')[1].split("</table>")[0]
+    assert table.count("出航予定") == table.count("※最終決定17：00") == 2
+    assert table.count("ODPT 天候調査中") == 1 and "最終決定 17:00" in table
+    for slug in ("miyake", "mikura", "hachijo"):
+        panel = page.split(f'id="island-{slug}"')[1].split('id="island-')[0]
+        banner = panel.split('class="arrival-news')[1].split("</div>")[0]
+        if slug == "mikura":
+            assert "<strong>天候調査中</strong>" in banner and "出航予定" not in banner
+        else:
+            assert "<strong>出航予定</strong>" in banner and "※最終決定17：00" in banner
+        assert ("ODPT 天候調査中" in banner) == (slug == "hachijo")

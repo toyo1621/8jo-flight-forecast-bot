@@ -32,7 +32,7 @@
 <div class="ferry-proof" data-proof="{{ 'today' if d.saved_at else d.lead }}">
   <h4>{{ d.arrival }} 八丈島着</h4>
   {% if d.review %}
-  <p class="ferry-review ferry-review-note"{{ expiry(d) }}>天候調査中　<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% if d.score is not none %}　調査状況はスコアに反映していません。{% endif %}</p>
+  <p class="ferry-review ferry-review-note"{{ expiry(d) }}>{% if d.notice and d.notice.odpt_review_at %}{{ focus.summary(d.notice) }}{% else %}天候調査中{% endif %}　<a href="{{ official_url }}" target="_blank" rel="noopener noreferrer">東海汽船公式</a>（{{ d.confirmed }} 時点）{% if d.score is not none %}　調査状況はスコアに反映していません。{% endif %}</p>
   {% endif %}
   <div class="ferry-decision">
     {% if d.score is not none %}

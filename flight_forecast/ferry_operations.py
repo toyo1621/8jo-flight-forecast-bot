@@ -37,6 +37,7 @@ class Operation:
     port: str = ""
     event: str = ""
     verified_at: datetime | None = None
+    decision_at: datetime | None = None
 
 
 class _Board(HTMLParser):
@@ -227,6 +228,34 @@ def _resolve(row, now, revalidated):
             stamp = f"{int(hour):02d}:{minute}"
             if "20:00" <= stamp <= issued.strftime("%H:%M"):
                 return key, Operation("出港済み", issued, event="竹芝 " + stamp)
+    # Tonight's "就航" icon can still be provisional. Only use the deadline
+    # on this island's row, and never promote an expired plan to 就航予定.
+    if leg == "am" and arrival > issued.date() and "最終決定" in note:
+        planned = status == "就航" and icon == "icon--ok"
+        if planned or status == "天候調査中":
+            decision = re.fullmatch(
+                (r"出航予定\s*" if planned else "")
+                + r"※?\s*最終決定\s*"
+                + _CLOCK
+                + r"(?:の運航状況をご確認ください)?[。.]?",
+                _DEPARTURE.sub("", note).strip(),
+            )
+            if decision and (verified_at or now - issued <= _MAX_AGE):
+                hour, minute = map(int, decision.groups())
+                target = issued.replace(hour=hour, minute=minute)
+                if now < target < issued.replace(hour=22, minute=30):
+                    return key, Operation(
+                        "出航予定" if planned else status,
+                        issued,
+                        port,
+                        f"※最終決定{target:%H}：{target:%M}"
+                        if planned
+                        else f"最終決定 {target:%H:%M}",
+                        verified_at=verified_at,
+                        decision_at=target,
+                    )
+            if planned:
+                return key, None
     # A plain affirmative decision on tonight's 3400 may stay unchanged
     # after the operator's normal 17:00 decision. Renew the plan only,
     # never an arrival record or an early / qualified announcement.

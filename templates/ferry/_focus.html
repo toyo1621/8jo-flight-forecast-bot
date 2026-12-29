@@ -3,12 +3,17 @@
   <span class="arrival-day"><b{% if not today %} data-relative="{{ d.arr }}" data-arrival-label{% endif %}>{{ '本日着' if today else '明日着' }}</b><time datetime="{{ d.arr }}">{{ d.arrival }}</time></span>
 {%- endmacro %}
 
+{% macro summary(item) -%}
+  {{ item.status }}{% if item.status == '出航予定' %}　{{ item.event }}{% endif %}{% if item.odpt_review_at %}（ODPT 天候調査中）{% endif %}
+{%- endmacro %}
+
 {% macro status(item, fallback="", clock=none) -%}
   {% if item %}
   <span class="call-state{% if item.status == '運航済み' %} arrived{% elif item.status in ('欠航済み','欠航発表済み') %} cancelled{% elif item.status in ('条件付き運航','天候調査中') %} uncertain{% endif %}" data-odpt-until="{{ item.until }}" title="東海汽船 {{ item.issued.strftime('%m/%d %H:%M') }} 発表{% if item.status == '運航済み' and not item.event %}の往復の就航情報から当サイトが判定{% endif %}">
     <strong>{{ item.status }}</strong>
     {% set scheduled = clock and item.status in ("就航予定", "条件付き運航", "天候調査中") %}
     {% if item.port or item.event or scheduled %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% elif scheduled %} <span>定刻 {{ clock }} 発</span>{% endif %}</small>{% endif %}
+    {% if item.odpt_review_at %}<small class="sea-badge--high">ODPT 天候調査中</small>{% endif %}
   </span>
   {% elif fallback %}<span class="call-state"><strong>{{ fallback }}</strong></span>{% endif %}
 {%- endmacro %}
@@ -18,7 +23,7 @@
   {% set note = (item.event or item.port) if item else detail %}
   <div class="arrival-news{% if label in ('欠航済み','欠航発表済み') %} arrival-cancel{% elif label in ('出港済み','就航予定') %} arrival-go{% elif label not in ('天候調査中','条件付き運航') %} arrival-pending{% endif %}"{% if item %} data-odpt-until="{{ item.until }}"{% endif %}>
     <strong>{{ label }}</strong>
-    {% if note %}<span>{% if note.startswith('最終決定 ') %}最終決定 <b>{{ note[5:] }}</b>{% else %}{{ note }}{% endif %}</span>{% endif %}
+    {% if note %}<span>{% if note.startswith('最終決定 ') %}最終決定 <b>{{ note[5:] }}</b>{% else %}{{ note }}{% endif %}{% if item and item.odpt_review_at %}<br><span class="sea-badge--high">ODPT 天候調査中</span>{% endif %}</span>{% endif %}
   </div>
 {% endmacro %}
 

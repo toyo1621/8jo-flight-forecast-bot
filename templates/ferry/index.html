@@ -40,10 +40,11 @@
     {% elif not schedule_checked %}<span>運航情報を取得できませんでした。<a href="https://www.tokaikisen.co.jp/schedule/">東海汽船公式で確認</a></span>{% endif %}
     {% if schedule_checked %}<span class="ferry-feed">東海汽船 {{ schedule_checked.strftime("%m/%d %H:%M") }} 発表</span>{% endif %}
   </p>
+  {% from "ferry/_focus.html" import summary %}
   {% for (day, slug, leg), item in port_notices.items() %}
     {% set board = islands|default([])|selectattr("slug","equalto",slug)|first %}
     {% if not board %}
-    <p class="port-notice ferry-review" data-odpt-until="{{ item.until }}">{{ day[5:]|replace("-", "/") }} {{ "三宅島" if slug == "miyake" else "御蔵島" }} {{ "朝" if leg == "am" else "昼" }}　{{ item.status }}</p>
+    <p class="port-notice ferry-review" data-odpt-until="{{ item.until }}">{{ day[5:]|replace("-", "/") }} {{ "三宅島" if slug == "miyake" else "御蔵島" }} {{ "朝" if leg == "am" else "昼" }}　{{ summary(item) }}</p>
     {% endif %}
   {% endfor %}
   <details class="quick-guide">

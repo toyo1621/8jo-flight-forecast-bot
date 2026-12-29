@@ -59,7 +59,7 @@
     <p class="ferry-caption">長期予報のため精度が下がります。この日の表示下限は{{ score_floors[2 if d.forecast_lead >= 6 else 1] }}点です。</p>
     {% endif %}
     {% for c in d.calls if c.notice %}
-    <p class="ferry-caption ferry-review" data-odpt-until="{{ c.notice.until }}">{{ "朝" if c.hour < 12 else "昼" }}　{{ c.notice.status }}（東海汽船・{{ c.notice.issued.strftime("%m/%d %H:%M") }} 配信）</p>
+    <p class="ferry-caption ferry-review" data-odpt-until="{{ c.notice.until }}">{{ "朝" if c.hour < 12 else "昼" }}　{{ focus.summary(c.notice) }}（東海汽船・{{ c.notice.issued.strftime("%m/%d %H:%M") }} 配信）</p>
     {% endfor %}
     <h5>スコアの根拠</h5>
     {% if island.slug == "miyake" %}
