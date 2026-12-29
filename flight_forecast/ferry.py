@@ -102,7 +102,6 @@ def _with_operations(report, operations, now):
         target = notices if island == "hachijo" else calls
         key = day if island == "hachijo" else (day, island, leg)
         existing = target.get(key)
-        odpt_review_at = None
         if existing:
             if existing.status == op.status == CANCELLED and op.event:
                 # A supplementary reason must not shorten or extend the ODPT notice.
@@ -111,20 +110,15 @@ def _with_operations(report, operations, now):
                         CANCELLED, existing.issued, existing.until, existing.port, op.event
                     )
                 continue
-            if existing.status == REVIEW and op.status == "出航予定":
-                # Keep both sources visible until the first one expires.
-                odpt_review_at = existing.issued
-                until = min(existing.until, until)
-            elif existing.status == op.status == REVIEW and op.event:
+            if existing.status == REVIEW and op.status in ("出航予定", REVIEW) and op.event:
+                # Show one time-qualified operator notice, keeping the earlier expiry.
                 until = min(existing.until, until)
             elif (
                 (existing.status == CANCELLED and op.status != "欠航済み")
                 or (existing.status == REVIEW and not final and op.status != CANCELLED)
             ):
                 continue
-        target[key] = Notice(
-            op.status, op.issued, until, op.port, op.event, odpt_review_at=odpt_review_at
-        )
+        target[key] = Notice(op.status, op.issued, until, op.port, op.event)
     return Report(notices, report.issued, report.partial, calls, report.times)
 
 
@@ -143,10 +137,10 @@ def _notice(arrival, now, notices):
         return {}
     info = {
         "notice": alert,
-        "confirmed": (alert.odpt_review_at or alert.issued).strftime("%m/%d %H:%M"),
+        "confirmed": alert.issued.strftime("%m/%d %H:%M"),
         "odpt_until": alert.until,
     }
-    if alert.status == REVIEW or alert.odpt_review_at:
+    if alert.status == REVIEW:
         return {**info, "review": True}
     if alert.status in (CANCELLED, "欠航済み"):
         return {

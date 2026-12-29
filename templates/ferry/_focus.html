@@ -4,7 +4,7 @@
 {%- endmacro %}
 
 {% macro summary(item) -%}
-  {{ item.status }}{% if item.status == '出航予定' %}　{{ item.event }}{% endif %}{% if item.odpt_review_at %}（ODPT 天候調査中）{% endif %}
+  {{ item.status }}{% if item.status == '出航予定' %}　{{ item.event }}{% endif %}
 {%- endmacro %}
 
 {% macro status(item, fallback="", clock=none) -%}
@@ -13,7 +13,6 @@
     <strong>{{ item.status }}</strong>
     {% set scheduled = clock and item.status in ("就航予定", "条件付き運航", "天候調査中") %}
     {% if item.port or item.event or scheduled %}<small>{{ item.port }}{% if item.event %} <span>{{ item.event }}</span>{% elif scheduled %} <span>定刻 {{ clock }} 発</span>{% endif %}</small>{% endif %}
-    {% if item.odpt_review_at %}<small class="sea-badge--high">ODPT 天候調査中</small>{% endif %}
   </span>
   {% elif fallback %}<span class="call-state"><strong>{{ fallback }}</strong></span>{% endif %}
 {%- endmacro %}
@@ -23,7 +22,7 @@
   {% set note = (item.event or item.port) if item else detail %}
   <div class="arrival-news{% if label in ('欠航済み','欠航発表済み') %} arrival-cancel{% elif label in ('出港済み','就航予定') %} arrival-go{% elif label not in ('天候調査中','条件付き運航') %} arrival-pending{% endif %}"{% if item %} data-odpt-until="{{ item.until }}"{% endif %}>
     <strong>{{ label }}</strong>
-    {% if note %}<span>{% if note.startswith('最終決定 ') %}最終決定 <b>{{ note[5:] }}</b>{% else %}{{ note }}{% endif %}{% if item and item.odpt_review_at %}<br><span class="sea-badge--high">ODPT 天候調査中</span>{% endif %}</span>{% endif %}
+    {% if note %}<span>{% if note.startswith('最終決定 ') %}最終決定 <b>{{ note[5:] }}</b>{% else %}{{ note }}{% endif %}</span>{% endif %}
   </div>
 {% endmacro %}
 
