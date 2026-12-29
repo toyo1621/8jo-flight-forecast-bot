@@ -95,11 +95,14 @@ def _with_operations(report, operations, now):
             if not op.issued <= checked <= now:
                 continue
             until = int(checked.timestamp()) + DISPLAY_LIMIT
+            if op.decision_at is not None:
+                until = min(until, int(op.decision_at.timestamp()))
         if until <= now.timestamp() or op.issued > now:
             continue
         target = notices if island == "hachijo" else calls
         key = day if island == "hachijo" else (day, island, leg)
         existing = target.get(key)
+        odpt_review_at = None
         if existing:
             if existing.status == op.status == CANCELLED and op.event:
                 # A supplementary reason must not shorten or extend the ODPT notice.
@@ -108,14 +111,20 @@ def _with_operations(report, operations, now):
                         CANCELLED, existing.issued, existing.until, existing.port, op.event
                     )
                 continue
-            if existing.status == op.status == REVIEW and op.event:
+            if existing.status == REVIEW and op.status == "出航予定":
+                # Keep both sources visible until the first one expires.
+                odpt_review_at = existing.issued
+                until = min(existing.until, until)
+            elif existing.status == op.status == REVIEW and op.event:
                 until = min(existing.until, until)
             elif (
                 (existing.status == CANCELLED and op.status != "欠航済み")
                 or (existing.status == REVIEW and not final and op.status != CANCELLED)
             ):
                 continue
-        target[key] = Notice(op.status, op.issued, until, op.port, op.event)
+        target[key] = Notice(
+            op.status, op.issued, until, op.port, op.event, odpt_review_at=odpt_review_at
+        )
     return Report(notices, report.issued, report.partial, calls, report.times)
 
 
@@ -134,10 +143,10 @@ def _notice(arrival, now, notices):
         return {}
     info = {
         "notice": alert,
-        "confirmed": alert.issued.strftime("%m/%d %H:%M"),
+        "confirmed": (alert.odpt_review_at or alert.issued).strftime("%m/%d %H:%M"),
         "odpt_until": alert.until,
     }
-    if alert.status == REVIEW:
+    if alert.status == REVIEW or alert.odpt_review_at:
         return {**info, "review": True}
     if alert.status in (CANCELLED, "欠航済み"):
         return {
@@ -392,7 +401,7 @@ def _decorate_islands(islands, report, now):
 def _common_morning(report, day):
     """Only group the outbound announcement if all three calls agree."""
     item = report.notices.get(day)
-    if not item or day in CANCELLATIONS or item.status == "就航予定":
+    if not item or day in CANCELLATIONS or item.status in ("就航予定", "出航予定"):
         return None
     others = [report.calls.get((day, slug, "am")) for slug in ("miyake", "mikura")]
     if any(not c or c.status != item.status or c.event != item.event for c in others):

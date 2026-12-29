@@ -33,6 +33,7 @@ class Notice:
     until: int
     port: str = ""
     event: str = ""
+    odpt_review_at: datetime | None = None
 
 
 @dataclass(frozen=True)
