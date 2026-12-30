@@ -65,6 +65,12 @@ def make(start, refresh=False, production=False):
             .read_text()
             .replace("TITLE", title)
             .replace("MODE", mode)
+            .replace(
+                "SKY_NOTE",
+                "星の配置はイメージです。"
+                if mode == "star"
+                else "夕日は春の位置をイメージして描いています。",
+            )
         )
         html = (
             html.replace("<!--style-->", style)
