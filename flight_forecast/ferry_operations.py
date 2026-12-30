@@ -177,7 +177,7 @@ def _resolve(row, now, revalidated):
             status == "就航"
             and icon == "icon--ok"
             and port in ports
-            and now - issued <= _MAX_AGE
+            and (now - issued <= _MAX_AGE or revalidated)
             and _hachijo_return_elapsed(clock, note, now)
         ):
             return key, Operation("就航予定", issued, port)
@@ -300,6 +300,19 @@ def _resolve(row, now, revalidated):
             return key, Operation("運航済み", issued, port, stamp + " " + action)
     conditional = not status and icon == "icon--attention"
     if now - issued > _MAX_AGE and not (conditional and verified_at):
+        # An unchanged, rechecked board can still establish a completed call.
+        # Keep this row only for pairing below, never as a stand-alone plan.
+        if (
+            revalidated
+            and island == "hachijo"
+            and leg == "am"
+            and past
+            and port
+            and status == "就航"
+            and icon == "icon--ok"
+            and _DEPARTURE.sub("", note).strip() in ("", "---", "定刻")
+        ):
+            return key, Operation("就航予定", issued, port)
         return key, None
     if status == "就航" and icon == "icon--ok":
         label = "就航予定"
@@ -339,16 +352,21 @@ def parse_operations(html, now, *, revalidated=False):
     outbound = (today, "hachijo", "am")
     arrival = found.get(outbound)
     returning = found.pop((today, "hachijo", "pm"), None)
-    if (
-        arrival
-        and arrival.status == "就航予定"
-        and returning
-        and returning.port == arrival.port
-    ):
-        # Do not promote the inbound ETA to a recorded arrival time.
-        found[outbound] = Operation(
-            "運航済み", max(arrival.issued, returning.issued), arrival.port
-        )
+    if arrival and arrival.status == "就航予定":
+        if (
+            returning
+            and returning.port == arrival.port
+            and (
+                arrival.issued == returning.issued
+                or now - min(arrival.issued, returning.issued) <= _MAX_AGE
+            )
+        ):
+            # Do not promote the inbound ETA to a recorded arrival time.
+            found[outbound] = Operation(
+                "運航済み", max(arrival.issued, returning.issued), arrival.port
+            )
+        elif now - arrival.issued > _MAX_AGE:
+            found.pop(outbound)
     return {k: v for k, v in found.items() if v}
 
 

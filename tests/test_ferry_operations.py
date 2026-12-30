@@ -707,3 +707,60 @@ def test_tonight_plan_suppresses_duplicate_review_only_for_the_matching_island()
         else:
             assert "<strong>出航予定</strong>" in banner and "※最終決定17：00" in banner
             assert "天候調査中" not in banner
+
+
+@pytest.mark.parametrize("port", ["底土港", "八重根港"])
+def test_hachijo_rechecked_same_day_round_trip_survives_announcement_expiry(port):
+    from flight_forecast.ferry import _with_operations
+    from flight_forecast.ferry_odpt import CANCELLED, Notice, Report
+
+    now = NOW.replace(hour=13, minute=2)
+    issued = NOW.replace(hour=11, minute=24)
+    pair = hachijo(issued="11:24", port=port, note="") + hachijo(
+        returning=True, issued="11:24", port=port, note=""
+    )
+    assert not ops.parse_operations(pair, now)
+    with patch.object(ops.requests, "get") as get:
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.headers = {
+            "Date": format_datetime(now.astimezone(timezone.utc), usegmt=True)
+        }
+        response.iter_content.return_value = [pair.encode()]
+        operations = ops.load_operations(now)
+        assert operations == {HACHIJO: ops.Operation("運航済み", issued, port)}
+        response.headers["Age"] = "121"
+        assert not ops.load_operations(now)
+    notice = _with_operations(Report(), operations, now).notices[TODAY]
+    assert notice.status == "運航済み" and not notice.event
+    assert notice.until == int((NOW.replace(hour=0) + timedelta(days=1)).timestamp())
+    cancellation = Report({TODAY: Notice(CANCELLED, now, notice.until)}, now)
+    assert _with_operations(cancellation, operations, now) == cancellation
+
+
+def test_rechecked_hachijo_needs_matching_rows_and_elapsed_adjusted_departure():
+    now = NOW.replace(hour=13, minute=2)
+    inbound = hachijo(issued="11:24", note="12/24(木)発便")
+    back = hachijo(returning=True, issued="11:24", note="12:33 繰下げ出港予定")
+    for html in (
+        inbound,
+        back,
+        inbound + back,
+        inbound + inbound + back,
+        inbound + back + back,
+        inbound + hachijo(returning=True, issued="11:24", note="", port="八重根港"),
+        inbound + hachijo(returning=True, issued="11:25", note=""),
+        inbound + hachijo(returning=True, issued="11:24", note="出港見合わせ"),
+        hachijo(issued="11:24", note="入港未定")
+        + hachijo(returning=True, issued="11:24", note=""),
+        hachijo(issued="11:24", note="", origin="東京発（今晩）発") + back,
+    ):
+        assert not ops.parse_operations(html, now, revalidated=True)
+    later = now + timedelta(minutes=1)
+    assert (
+        ops.parse_operations(inbound + back, later, revalidated=True)[HACHIJO].status
+        == "運航済み"
+    )
+    assert not ops.parse_operations(
+        inbound + back, later + timedelta(days=1), revalidated=True
+    )
