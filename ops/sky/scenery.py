@@ -1,5 +1,6 @@
 """Render two original seascapes for the site's masthead. Run with numpy and Pillow."""
 
+import json
 import random
 from pathlib import Path
 
@@ -12,6 +13,19 @@ random.seed(118)
 y, x = np.mgrid[0:H, 0:W].astype("f")
 u, v = x / W, y / H
 coast = int(H * 0.748)
+# Cylindrical view from Nanbara, same degrees-to-pixels scale on both axes.
+# Ground profile derived from GSI DEM1A. See README for provenance.
+terrain = json.loads(Path(__file__).with_name("kojima.json").read_text())
+pixels_per_degree = 26.0
+
+
+def screen_x(az):
+    return 1780.0 + (az - 280.0) * pixels_per_degree
+
+
+# A fixed spring evening, independent of the date selected on the forecast.
+sun_x = screen_x(276.52) / W
+sun_y = (coast - 3.40 * pixels_per_degree) / H
 
 
 def noise(nx, ny):
@@ -146,7 +160,7 @@ def sunset():
             (0.75, (252, 133, 66)),
         ]
     )
-    sx, sy = 0.66, 0.637
+    sx, sy = sun_x, sun_y
     r = np.hypot((u - sx) * W / H, (v - sy))
     add(a, [42, 36, 31], np.exp(-(((u - sx) / 0.28) ** 2) - ((v - sy) / 0.32) ** 2))
     add(a, [59, 39, 19], np.exp(-r * 5))
@@ -175,9 +189,13 @@ def sunset():
             )
             ink = mix([153, 67, 98], [246, 108, 72], rim * 1.75)
         a = mix(a, ink, f)
-    add(a, [63, 68, 93], np.exp(-r * 9))
-    add(a, [90, 83, 94], np.exp(-r * 16))
-    a = mix(a, [255, 252, 218], np.clip((0.048 - r) * W, 0, 1))
+    add(a, [46, 38, 26], np.exp(-r * 9))
+    # Soft golden glow, brightest at the solar disc.
+    a = mix(a, [255, 217, 133], np.exp(-r * 14))
+    add(a, [30, 23, 52], np.exp(-r * 49))
+    a = mix(
+        a, [255, 255, 247], np.clip((0.266 * pixels_per_degree + 0.5 - r * H), 0, 1)
+    )
     return a
 
 
@@ -192,9 +210,9 @@ def ocean(a, day):
     ripple = surf * 0.53 + noise(17, 430) * 0.35
     light = np.maximum(0, 1 - t) ** 2
     add(sea, [69, 46, 52] if day else [29, 52, 80], (0.33 + ripple * 0.72) * light)
-    patch = np.exp(-(((u - 0.66 + 0.0035 * surf) / (0.014 + 0.055 * t)) ** 2))
+    patch = np.exp(-(((u - sun_x + 0.0035 * surf) / (0.014 + 0.055 * t)) ** 2))
     if day:
-        add(sea, [160, 76, 5], np.exp(-(((u - 0.66) / 0.13) ** 2)) * light)
+        add(sea, [160, 76, 5], np.exp(-(((u - sun_x) / 0.13) ** 2)) * light)
         add(
             sea,
             [249, 169, 81],
@@ -214,7 +232,7 @@ def ocean(a, day):
 def shore(im, day):
     d = ImageDraw.Draw(im)
 
-    # The asymmetric volcanic profile of Hachijo-kojima seen from the coast.
+    # Jagged detail is restricted to foreground lava, never the island.
     def shape(nodes, jitter, fill):
         xs, ys = zip(*nodes)
         xx = np.arange(xs[0], xs[-1] + 1)
@@ -228,42 +246,29 @@ def shore(im, day):
             fill=fill,
         )
 
-    # Island and far shore
-    base = coast + 4
-    verts = [
-        (1782, base),
-        (1817, base - 10),
-        (1843, base - 17),
-        (1873, base - 43),
-        (1901, base - 59),
-        (1948, base - 112),
-        (1962, base - 115),
-        (1975, base - 126),
-        (2002, base - 119),
-        (2078, base - 63),
-        (2120, base - 50),
-        (2164, base - 24),
-        (2216, base - 11),
-        (2228, base - 4),
-        (2249, base),
-    ]
-    water = im.crop((0, base + 1, W, H))
-    shape(verts, 2, (39, 39, 67) if day else (17, 34, 66))
-    shape(
-        [
-            (1877, base),
-            (1920, base - 31),
-            (1960, base - 68),
-            (2025, base - 88),
-            (2075, base - 45),
-            (2100, base - 46),
-            (2188, base - 11),
-            (2249, base),
-        ],
-        2,
-        (30, 32, 56) if day else (11, 26, 52),
-    )
-    im.paste(water, (0, base + 1))
+    # Project the island and low offshore rocks. Keep the sea between them.
+    # The front slope is a stylized, clipped view of the first 6.1 km.
+    base = coast
+    for feature in ("rocks", "ridge"):
+        angles, heights = np.asarray(terrain[feature]).T
+        columns = screen_x(angles)
+        left, right = int(np.floor(columns[0])), int(np.ceil(columns[-1]))
+        xx = np.arange(left, right + 1)
+        top = np.interp(xx, columns, heights, left=0, right=0) * pixels_per_degree
+        front_az, front_h = np.asarray(terrain["near"]).T
+        shoulder = np.interp(xx, screen_x(front_az), front_h, left=0, right=0)
+        shoulder = np.minimum(shoulder * pixels_per_degree, top)
+        # Different tones for distance. Only the interior colour varies.
+        for i, px in enumerate(xx):
+            high = base - int(np.round(top[i]))
+            if high >= base:
+                continue
+            d.line((px, high, px, base - 1), fill=(46, 43, 69) if day else (17, 34, 64))
+            if shoulder[i] > 0.5:
+                d.line(
+                    (px, base - int(np.round(shoulder[i])), px, base - 1),
+                    fill=(34, 33, 57) if day else (11, 25, 49),
+                )
     for i in range(1120):
         px = random.randint(0, W)
         py = random.randint(base + 2, H)
@@ -278,49 +283,60 @@ def shore(im, day):
             fill=color,
             width=1 + int(2 * m),
         )
+    # Low ledges of the Nanbara lava shore, with water up to both capes.
     shape(
         [
-            (1808, 800),
-            (1916, 757),
-            (2099, 696),
-            (2171, 660),
-            (2256, 640),
-            (2321, 614),
-            (2495, 557),
-            (W, 541),
+            (0, 663),
+            (423, 671),
+            (681, 702),
+            (786, 702),
+            (812, 737),
+            (943, 744),
+            (1078, 800),
         ],
-        4,
+        3,
         (17, 25, 43) if day else (7, 21, 38),
     )
     shape(
         [
-            (1514, 800),
-            (1654, 751),
-            (1750, 765),
-            (1920, 718),
-            (2008, 726),
-            (2112, 681),
-            (2208, 699),
-            (2429, 616),
-            (W, 613),
+            (1644, 800),
+            (1813, 773),
+            (1910, 777),
+            (1930, 755),
+            (1988, 754),
+            (2120, 708),
+            (2186, 710),
+            (2200, 690),
+            (2268, 688),
+            (2284, 648),
+            (2349, 641),
+            (2454, 647),
+            (2513, 633),
+            (W, 637),
         ],
-        7,
-        (8, 15, 31) if day else (4, 13, 26),
+        3,
+        (21, 25, 44) if day else (7, 21, 38),
     )
     shape(
-        [(0, 490), (460, 521), (694, 616), (850, 631), (1232, 742), (1415, 800)],
-        7,
-        (7, 15, 31),
+        [
+            (1886, 800),
+            (2020, 770),
+            (2099, 748),
+            (2190, 754),
+            (2240, 721),
+            (2307, 722),
+            (2440, 690),
+            (2467, 662),
+            (W, 666),
+        ],
+        5,
+        (9, 16, 32) if day else (4, 13, 26),
     )
     return np.asarray(im, dtype="f").copy()
 
 
 for day, sky in [(False, night), (True, sunset)]:
     a = shore(image(ocean(sky(), day)), day)
-    for px in (988, 1298, 1304, 1436, 1526, 1557, 1765, 2291, 2300, 2365):
-        if not day:
-            spot(a, px, coast, 2, [245, 188, 116])
-            spot(a, px, coast, 8, [54, 27, 10])
     a += rng.normal(0, 1.6, (H, W, 1))
     path = Path("web") / ("sunset.webp" if day else "stars.webp")
     image(a).save(path, quality=91, method=5)

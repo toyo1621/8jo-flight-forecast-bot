@@ -177,7 +177,7 @@ nav svg {
   content: "";
 }
 .hero:before {
-  background: url("HERO_ASSET") center 61% / cover no-repeat;
+  background: url("HERO_ASSET") center 75% / cover no-repeat;
 }
 .hero:after {
   background:
@@ -880,7 +880,7 @@ dialog::backdrop {
     grid-template-columns: 21px 66px 1fr 53px;
   }
   .hero:before {
-    background-position: 58% 50%;
+    background-position: 72% 50%;
   }
   .stats {
     padding: 16px 0;
@@ -955,16 +955,20 @@ dialog::backdrop {
     width: 17px !important;
   }
   .hero:before {
-    background-size: auto 100%;
-    background-position: 70% center;
+    /* Pin the full 464 px coastline inside narrow viewports. */
+    background-size: auto 270px;
+    background-position: calc(100% + 84px) top;
+    background-color: #061220;
   }
   .hero:after {
     background:
-      linear-gradient(90deg, rgba(6, 16, 34, 0.86), rgba(6, 16, 34, 0.51) 45%, transparent 88%),
+      radial-gradient(ellipse 370px 90px at 35px 97px, #061022e8, #06102269 62%, transparent 90%),
+      linear-gradient(90deg, #06102280, transparent 58%),
+      linear-gradient(transparent 199px, #0612209e 217px, #06122070 250px, #061220 270px),
       linear-gradient(
         0deg,
         #061220df,
-        transparent 46%,
+        transparent 106px,
         rgba(5, 16, 28, 0.04) 70%,
         rgba(5, 16, 28, 0.45)
       );
@@ -995,7 +999,7 @@ dialog::backdrop {
   }
   .number {
     gap: 8px;
-    margin: 3px 0 12px;
+    margin: 3px 0 40px;
   }
   .number b {
     font-size: 61px;
@@ -1005,6 +1009,7 @@ dialog::backdrop {
     margin-top: 25px;
   }
   .number > span {
+    background-color: #0612208f;
     font-size: 12px;
     padding: 5px 8px;
     margin: 9px 0 0 2px;
