@@ -45,7 +45,7 @@ def test_split_publication(phase, tmp_path):
     board = (ship / "index.html").read_text()
     home = (flight / "index.html").read_text()
     for landing in (home, board):
-        assert landing.count('href="https://8jo.app/"') == 1
+        assert landing.count('href="https://8jo.app/">八丈島の永久無料webアプリ｜') == 1
         for sky in ("star", "sunset"):
             assert landing.count(f'href="https://{sky}.8jo.app/"') == 1
     error = (flight / "404.html").read_text()

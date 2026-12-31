@@ -61,7 +61,7 @@ class SkySiteTest(unittest.TestCase):
                     )
                     self.assertIn(clue, main)
                     self.assertIn("八丈島空港付近", main)
-                    self.assertIn('href="https://8jo.app/"', body)
+                    self.assertIn('href="https://8jo.app/">八丈島の永久無料webアプリ｜', body)
                     self.assertNotIn("SKY_", body.split("<script")[0])
                     robots = (root / "robots.txt").read_text().splitlines()
                     self.assertIn(f"Sitemap: {url}sitemap.xml", robots)

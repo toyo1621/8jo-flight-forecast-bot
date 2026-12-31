@@ -30,6 +30,9 @@ class HomeTest(unittest.TestCase):
         )
         self.assertEqual(schema["@type"], "WebSite")
         self.assertEqual(schema["url"], "https://8jo.app/")
+        self.assertEqual(schema["name"], "八丈島の永久無料webアプリ")
+        self.assertIn(f'property="og:site_name" content="{schema["name"]}"', head)
+        self.assertIn(f'property="og:title" content="{schema["name"]}｜', head)
         self.assertEqual(re.findall(r"<h1>(.*?)</h1>", body), [schema["name"]])
         self.assertIn(f"<title>{schema['name']}｜", head)
         for tag in ('name="description"', 'property="og:description"'):
