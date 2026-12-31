@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sys
 from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
@@ -17,6 +18,7 @@ class PageParser(HTMLParser):
         super().__init__()
         self.canonicals = []
         self.descriptions = []
+        self.robots = set()
         self.titles = []
         self.h1_count = 0
         self.links = []
@@ -34,6 +36,9 @@ class PageParser(HTMLParser):
             self.canonicals.append(values.get("href"))
         if tag == "meta" and values.get("name") == "description":
             self.descriptions.append(values.get("content"))
+        if tag == "meta" and (values.get("name") or "").strip().lower() in ("robots", "googlebot"):
+            directives = (values.get("content") or "").lower().replace(",", " ").split()
+            self.robots.update(directives)
         if tag == "meta" and values.get("name") == "forecast-artifact-id":
             self.forecast_artifact_ids.append(values.get("content"))
         if tag == "meta" and values.get("name") == "forecast-code-version":
@@ -85,6 +90,27 @@ def _output_path(output_dir, url):
         return None
     relative = parsed.path[len(base_path) :]
     return output_dir / relative / "index.html" if not Path(relative).suffix else output_dir / relative
+
+
+def _sitemap_urls(sitemap, errors):
+    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    seen = set()
+    for entry in sitemap.findall("s:url", namespace):
+        locations = entry.findall("s:loc", namespace)
+        if len(locations) != 1 or not locations[0].text:
+            errors.append("sitemapの各URLには空でないlocが1件必要です。")
+            continue
+        url = locations[0].text
+        if url in seen:
+            errors.append(f"sitemap URLが重複しています: {url}")
+            continue
+        seen.add(url)
+        # Each phase publishes a root and directory URLs under its own HTTPS
+        # prefix. Reject aliases and traversal before resolving local files.
+        if not url.startswith(SITE_URL) or not re.fullmatch(r"(?:[\w-]+/)*", url[len(SITE_URL):]):
+            errors.append(f"sitemapに正規URL以外が含まれています: {url}")
+            continue
+        yield url
 
 
 def validate_score_feed(output_dir, manifest):
@@ -203,10 +229,11 @@ def validate_site(output_dir):
             errors.append("未終了便の必須気象データが全面欠測です。公開できません。")
 
     sitemap = ElementTree.parse(output_dir / "sitemap.xml")
-    namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
-    sitemap_urls = [node.text for node in sitemap.findall("s:url/s:loc", namespace)]
+    sitemap_urls = list(_sitemap_urls(sitemap, errors))
     if SITE_URL in sitemap_urls:
         errors.extend(validate_score_feed(output_dir, manifest))
+    elif (output_dir / "index.html").is_file():
+        errors.append(f"sitemapにトップページがありません: {SITE_URL}")
     sitemap_files = {_output_path(output_dir, url) for url in sitemap_urls}
     for path in sorted((output_dir / "forecast").glob("*/index.html")):
         if path not in sitemap_files:
@@ -232,6 +259,8 @@ def validate_site(output_dir):
             errors.append("トップページのforecast-snapshot-countがmanifestと一致しません。")
         if parser.canonicals != [url]:
             errors.append(f"canonicalがURLと一致しません: {url} {parser.canonicals}")
+        if parser.robots.intersection({"noindex", "none"}):
+            errors.append(f"sitemapのURLがnoindexまたはnoneに設定されています: {url}")
         if len(parser.descriptions) != 1 or not parser.descriptions[0]:
             errors.append(f"meta descriptionが一つではありません: {url}")
         if len(parser.titles) != 1 or not parser.titles[0]:

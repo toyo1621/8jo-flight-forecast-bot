@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from flight_forecast.domains import FERRY, FLIGHT, LEGACY, sites
+from flight_forecast.validate_static_site import PageParser
 from flight_forecast.verify_domains import check
 from flight_forecast.verify_ferry import read_public
 
@@ -42,6 +43,30 @@ def test_split_publication(phase, tmp_path):
     ship = root / "dist-ferry"
     site, canonical = sites(phase)
     board = (ship / "index.html").read_text()
+    home = (flight / "index.html").read_text()
+    for landing in (home, board):
+        assert landing.count('href="https://8jo.app/"') == 1
+        for sky in ("star", "sunset"):
+            assert landing.count(f'href="https://{sky}.8jo.app/"') == 1
+    error = (flight / "404.html").read_text()
+    assert 'content="noindex"' in error
+    for target in ("static/styles.css?", "static/favicon-32.png?"):
+        assert f'href="{site}{target}' in error
+    assert f'href="{site}"' in error
+    assert f'href="{site}history/"' in error
+    parser = PageParser()
+    parser.feed(board)
+    assert len(parser.json_ld) == 1
+    if phase != "preview":
+        site_data = json.loads(parser.json_ld[0])
+        assert site_data["@type"] == "WebSite" and site_data["url"] == FERRY
+    for field, value in (
+        ("title", parser.titles[0]),
+        ("description", parser.descriptions[0]),
+        ("url", canonical),
+    ):
+        assert board.count(f'property="og:{field}"') == 1
+        assert f'property="og:{field}" content="{value}"' in board
     assert f'href="{site}"' in board
     assert f'rel="canonical" href="{canonical}"' in board
     assert (ship / "static/ferry/style.css").is_file()

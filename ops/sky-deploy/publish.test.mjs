@@ -1,20 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkWorker, attach, verify, config } from "./publish.mjs";
+import { checkWorker, attach, verify, config, hostname } from "./publish.mjs";
 
 const worker = "8jo-star", host = "star.8jo.app", dev = "8jo-star.test.workers.dev";
 const empty = { added: [], updated: [], conflicting: [], removed: [] };
 
-test("only the two new static Workers are addressed, without routes or triggers", () => {
-  assert.throws(() => config("38score"));
-  for (const site of ["star","sunset"]) {
+test("the three static Workers are isolated from transport and scheduled Workers", () => {
+  for (const name of ["38score","flights","www","../home","8jo.app","publication-watchdog"]) {
+    assert.throws(() => config(name));
+  }
+  for (const site of ["home","star","sunset"]) {
     const c = config(site);
+    assert.equal(hostname(site), site === "home" ? "8jo.app" : site + ".8jo.app");
     assert.equal(c.name, "8jo-" + site);
     assert.equal(c.assets.directory, "../sky/dist/" + site);
     assert.equal(c.workers_dev, true);
     assert.equal(c.routes, undefined);
     assert.equal(c.triggers, undefined);
   }
+});
+
+test("the home Worker requests only the apex and refuses to replace records", async () => {
+  const calls = [];
+  await attach(config("home").name, hostname("home"), async (path, method, body) => {
+    calls.push(method);
+    assert.ok(path.startsWith("scripts/8jo-home/domains/"));
+    const origins = [{hostname:"8jo.app", zone_name:"8jo.app"}];
+    if (method === "POST") {
+      assert.deepEqual(body, origins);
+      return {...empty, added: origins};
+    }
+    assert.deepEqual(body, {
+      origins, override_scope:false, override_existing_origin:false, override_existing_dns_record:false,
+    });
+  });
+  assert.deepEqual(calls, ["POST", "PUT"]);
 });
 
 test("preflight distinguishes a missing Worker from API failure or a name collision", async () => {

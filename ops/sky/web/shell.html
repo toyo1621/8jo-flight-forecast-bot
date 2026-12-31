@@ -4,7 +4,9 @@
 <meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#08131f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect rx='12' width='64' height='64' fill='%230e2537'/%3E%3Cpath fill='%2373d5ff' d='M32 3Q35 29 61 32Q35 35 32 61Q29 35 3 32Q29 29 32 3'/%3E%3C/svg%3E">
-<title>八丈島 TITLEスコア｜八丈島の空</title><style><!--style--></style></head>
+<title>TITLE</title>
+<!--metadata-->
+<style><!--style--></style></head>
 <body data-mode="MODE">
 <header><div class="wrap top">
   <a class="identity" href="../star/" aria-label="八丈島の空 ホーム">
@@ -20,13 +22,29 @@
   <div class="status"><span id="stamp"></span><button id="refresh" aria-label="最新の予報を取得" title="最新の予報を取得"><i data-icon="refresh"></i></button></div>
 </div></header>
 <div id="notice" role="status" hidden></div>
-<main id="main"></main>
+<main>
+  <div id="main">
+    <section class="hero"><div class="wrap scene">
+      <h1>SITE_NAME</h1>
+      <noscript><p class="when">最新の予報とスコアを確認するには、JavaScriptを有効にしてください。</p></noscript>
+    </div></section>
+  </div>
+  <section class="wrap tips">
+    <h2>SKY_QUESTION</h2>
+    <p>SKY_TIP</p>
+    <p>過去の観察実績による検証前の参考指標です。見える確率を表すものではありません。八丈島空港付近を代表地点とし、山や建物、街灯の影響は含みません。</p>
+    <p>観察は安全な場所で行い、SKY_SAFETY</p>
+  </section>
+</main>
 <footer><div class="wrap">
-  <div class="links"><a href="https://flights.8jo.app/">八丈島便 運航の目安 ↗</a><a href="https://38score.8jo.app/">三御八航路 運航の目安 ↗</a></div>
+  <div class="links" role="navigation" aria-label="八丈島の交通と空">
+    <a href="https://8jo.app/">八丈島の交通と空｜総合トップへ</a>
+    <a href="https://flights.8jo.app/">八丈島便 運航の目安 ↗</a>
+    <a href="https://38score.8jo.app/">三御八航路 運航の目安 ↗</a>
+  </div>
   <p>気象予報　気象庁・GFS・ECMWF（<a href="https://open-meteo.com/">Open-Meteo</a> 経由）　天文計算　<a href="https://rhodesmill.org/pyephem/">PyEphem</a></p>
   <p>八丈島の空　試作版　｜　表示時刻は日本時間です。</p>
   <p>背景は南原千畳岩海岸から望む八丈小島のイラストです。SKY_NOTE<br>島影は<a href="https://maps.gsi.go.jp/development/ichiran.html#dem">国土地理院の標高タイル</a>を加工して作成しました。</p>
 </div></footer>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div class="dhead"><h2 id="dialogTitle"></h2><button aria-label="閉じる" id="close"><i data-icon="close"></i></button></div><div id="explain"></div></dialog>
-<noscript>時間別の予報を確認するには、JavaScriptを有効にしてください。</noscript>
 <script type="application/json" id="seed">/*payload*/</script><script>/*script*/</script></body></html>

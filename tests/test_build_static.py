@@ -218,7 +218,7 @@ def test_build_site_persists_prediction_snapshots_before_rendering(tmp_path):
     ).read_text(encoding="utf-8")
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert 'rel="canonical"' in html
-    assert "<title>八丈島の飛行機運航目安｜羽田便の天気・過去実績</title>" in html
+    assert "<title>八丈島の飛行機｜羽田発ANA便の運航目安と欠航傾向</title>" in html
     assert '<h1>八丈島便 運航の目安</h1>' in html
     assert html.index('data-forecast-board') < html.index('class="forecast-index"')
     board_footer = html.split('class="forecast-board__footer"', 1)[1].split("</div>", 1)[0]
@@ -617,6 +617,9 @@ def test_build_site_publishes_only_previous_two_months_of_history(tmp_path):
     assert "実際の運航結果" in html
     assert "振り返り" in html
     assert "参考スコアは高めで、実際も運航しました。" in html
+    assert 'name="description" content="2026年9月4日の羽田発・八丈島行きANA便は運航3便。' in html
+    partial = (tmp_path / "forecast/2026-09-01/index.html").read_text()
+    assert 'name="description" content="2026年9月1日の羽田発・八丈島行きANA便は運航1便、結果未取得2便。' in partial
     history = (tmp_path / "history/index.html").read_text(encoding="utf-8")
     flight_page = (tmp_path / "flights/ana1891/index.html").read_text(encoding="utf-8")
     sitemap = (tmp_path / "sitemap.xml").read_text(encoding="utf-8")

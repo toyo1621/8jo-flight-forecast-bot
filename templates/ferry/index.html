@@ -4,9 +4,16 @@
 <meta name="robots" content="index,follow"><meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%230d2231'/%3E%3Cpath%20fill='none'%20stroke='%236de4d0'%20stroke-width='2.2'%20d='M9%2013V8H23V13M9%2021L5%2015L16%2011L27%2015L23%2021M5%2024Q9%2020%2013%2024T21%2024T27%2024'/%3E%3C/svg%3E">
 <link rel="canonical" href="{{ page_url }}">
-<meta name="description" content="三宅島・御蔵島・八丈島を結ぶ大型客船の運航の目安。島ごとの波高、波周期、波向と運航参考スコア（途中島は試算）を確認できます。">
-<title>三御八航路 運航の目安｜三宅島・御蔵島・八丈島の大型客船と海況</title>
-{% if breadcrumbs %}<script type="application/ld+json">{{ breadcrumbs|tojson }}</script>{% endif %}
+{% set title = "三宅島・御蔵島・八丈島の大型客船｜三御八航路の運航目安と欠航傾向" %}
+{% set description = "東京・竹芝発の大型客船の運航目安を到着日ごとに掲載。三宅島と御蔵島は朝・昼別に、八丈島は朝の寄港について、波高や波周期、海面気圧から見た欠航リスクを確認できます。運航状況は東海汽船公式へ。" %}
+<meta name="description" content="{{ description }}">
+<title>{{ title }}</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="三御八航路 運航の目安">
+<meta property="og:url" content="{{ page_url }}">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ description }}">
+{% if structured_data %}<script type="application/ld+json">{{ structured_data|tojson }}</script>{% endif %}
 
 {% include "_analytics_beacon.html" %}
 <link rel="stylesheet" href="../static/styles.css?v=20261217-week-confidence">
@@ -134,6 +141,7 @@
 {% endif %}
 <section class="analysis-links" aria-labelledby="sea-trends-title">
   <h2 id="sea-trends-title">データから見る欠航傾向</h2>
+  <p class="ferry-caption">三宅島・御蔵島は、東京から向かう朝と東京へ戻る昼で寄港の判断が分かれることがあります。早見表では朝と昼を分けてご覧ください。以下の集計は八丈島着の船が対象です。</p>
   <nav aria-label="八丈島着の欠航傾向">
     <a href="trends/">八丈島着　波高 × 海面気圧</a>
     <a href="trends/#period">八丈島着　波高 × 波周期</a>
@@ -142,6 +150,7 @@
     <a href="trends/#monthly">八丈島着　月別の欠航率</a>
   </nav>
 </section>
+{% include "_sky_links.html" %}
 <footer class="ferry-footer">
   <p>当日の入出港・欠航情報　<a href="https://www.tokaikisen.co.jp/schedule/" rel="noreferrer">東海汽船の運航状況</a>を更新時に照合。現地の変更は反映まで時間がかかります。</p>
   <p>三御八航路の運航情報・時刻表　<a href="https://www.tokaikisen.co.jp/schedule/" target="_blank" rel="noopener noreferrer">東海汽船</a>（<a href="https://www.odpt.org/" rel="noreferrer">公共交通オープンデータセンター</a>提供、当サイトで加工）{% if odpt_checked %}　時刻表取得 {{ odpt_timetable_at or updated_at }}（日本時間）{% endif %}</p>

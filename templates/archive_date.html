@@ -8,13 +8,13 @@
   {% if private_archive %}
   <meta name="robots" content="noindex,nofollow">
   {% else %}
-  <meta name="description" content="{{ day.long_date_label }}の羽田発八丈島行きANA3便について、公開時の運航参考スコア、実際の運航結果、振り返りを確認できます。">
+  <meta name="description" content="{{ day.search_description }}">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="{{ page_url }}">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="八丈島の飛行機運航目安">
   <meta property="og:title" content="{{ day.long_date_label }}の八丈島便｜公開時予測と運航結果">
-  <meta property="og:description" content="八丈島便3便の公開時の運航参考スコアと実際の運航結果を掲載しています。">
+  <meta property="og:description" content="{{ day.search_description }}">
   <meta property="og:url" content="{{ page_url }}">
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
   {% endif %}

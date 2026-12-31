@@ -361,7 +361,7 @@ dd small {
   font-size: 14px;
 }
 .content {
-  padding-block: 26px;
+  padding-top: 26px;
 }
 .split {
   display: grid;
@@ -743,6 +743,7 @@ table {
 }
 .note,
 .faq p,
+.tips p,
 footer p {
   color: var(--ink);
   line-height: 1.85;
@@ -753,6 +754,17 @@ footer p {
 }
 .faq {
   margin-top: 28px;
+}
+.tips {
+  padding-block: 26px;
+}
+.tips h2 {
+  font-size: 1rem;
+  margin-bottom: 8px;
+}
+.tips p:first-of-type {
+  color: #d2e2f1;
+  margin-bottom: 12px;
 }
 details {
   border-top: 1px solid var(--line);
@@ -768,7 +780,6 @@ summary::-webkit-details-marker {
 }
 details:last-of-type {
   border-bottom: 1px solid var(--line);
-  margin-bottom: 20px;
 }
 details[open] summary svg {
   transform: rotate(180deg);
@@ -1126,6 +1137,7 @@ dialog::backdrop {
   }
   .note,
   .faq p,
+  .tips p,
   footer p,
   .links {
     font-size: 12px;
