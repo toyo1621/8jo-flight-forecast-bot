@@ -29,11 +29,7 @@ BANDS = {
         (cfg.MODERATE_WIND_RISK_MS, cfg.MODERATE_WIND_PROBABILITY_MULTIPLIER),
         (cfg.STRONG_WIND_RISK_MS, cfg.STRONG_WIND_PROBABILITY_MULTIPLIER),
     )),
-    "gust": ("wind_gusts", (
-        (cfg.GUST_RISK_MS, cfg.GUST_PROBABILITY_MULTIPLIER),
-        (cfg.MODERATE_GUST_RISK_MS, cfg.MODERATE_GUST_PROBABILITY_MULTIPLIER),
-        (cfg.SEVERE_GUST_RISK_MS, cfg.SEVERE_GUST_PROBABILITY_MULTIPLIER),
-    )),
+    "gust": ("wind_gusts", tuple((limit, factor) for limit, factor, _ in cfg.GUST_TIERS)),
     "visibility": ("visibility", (
         (cfg.VISIBILITY_RISK_KM, cfg.VISIBILITY_PROBABILITY_MULTIPLIER),
         (cfg.MODERATE_VISIBILITY_RISK_KM, cfg.MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER),
@@ -171,8 +167,10 @@ def _replay(row):
         scores["omit_" + name] = score(without)
         scores["half_" + name] = score({**terms, name: (1 + terms.get(name, 1)) / 2})
     # Limited trial: leave strong signals and directional penalties intact.
-    mild = {name for name in ("wind", "gust", "low_cloud", "precipitation")
+    mild = {name for name in ("wind", "low_cloud", "precipitation")
             if name in terms and name + "_" + str(len(BANDS[name][1])) not in groups}
+    if "gust" in terms and weather["wind_gusts"] < cfg.SEVERE_GUST_RISK_MS:
+        mild.add("gust")
     softened = {name: (1 + v) / 2 if name in mild else v for name, v in terms.items()}
     scores["half_mild"] = score(softened)
     scores["half_mild_alone"] = score(softened if set(terms) == mild else terms)

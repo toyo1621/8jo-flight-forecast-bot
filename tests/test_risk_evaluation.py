@@ -37,7 +37,8 @@ def _review(rows, history=()):
 
 def test_weather_factor_replay_agrees_with_engine_at_tier_boundaries():
     for direction, speed, gust in product(
-        [29, 30, 60, 61, 120, 190, 191, 240, 241], [3.9, 4, 6.5, 9, 10], [9, 10, 15, 20]
+        [29, 30, 60, 61, 120, 190, 191, 240, 241], [3.9, 4, 6.5, 9, 10],
+        [9, 10, 15, 20, 24.999, 25, 29.999, 30]
     ):
         weather = dict(WEATHER, wind_direction=direction, wind_speed=speed, wind_gusts=gust)
         _check_engine(weather)
@@ -76,6 +77,14 @@ def test_incomplete_history_does_not_qualify_for_gust_relief(key):
     factors, groups = risk._terms(weather)
     assert "gust_relief" not in groups
     assert factors.get("gust") == (None if key == "wind_gusts" else 0.925)
+
+
+@pytest.mark.parametrize("gust,score", [(20, 76), (25, 66.5), (30, 57)])
+def test_mild_risk_trials_leave_all_severe_gusts_unchanged(gust, score):
+    weather = dict(WEATHER, wind_direction=288, wind_speed=12, wind_gusts=gust)
+    replay = risk._replay(_row(weather_json=weather, target_date=DAY, outcome=1))
+    scores = replay["scores"]
+    assert scores["current"] == scores["half_mild"] == scores["half_mild_alone"] == score
 
 
 def test_replay_restores_general_wind_and_preserves_typhoon_and_cap():
