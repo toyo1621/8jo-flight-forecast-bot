@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#08131f">
+    <meta name="robots" content="index,follow">
+    <title>八丈島の交通と空｜飛行機・船の運航目安と夕焼け・星空の予報</title>
+    <meta name="description" content="八丈島へ向かう飛行機・大型客船の運航目安と、島で過ごす日の夕焼け・星空の見えやすさ。三宅島・御蔵島への船の寄港や、過去の欠航傾向も調べられます。">
+    <link rel="canonical" href="https://8jo.app/">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="preload" as="image" type="image/webp" href="sunset.webp">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="ja_JP">
+    <meta property="og:site_name" content="八丈島の交通と空">
+    <meta property="og:title" content="八丈島の交通と空｜飛行機・船の運航目安と夕焼け・星空の予報">
+    <meta property="og:description" content="八丈島へ向かう飛行機・大型客船の運航目安と、島で過ごす日の夕焼け・星空の見えやすさ。三宅島・御蔵島への船の寄港や、過去の欠航傾向も調べられます。">
+    <meta property="og:url" content="https://8jo.app/">
+    <meta property="og:image" content="https://8jo.app/sunset.webp">
+    <meta property="og:image:alt" content="南原千畳岩海岸から望む八丈小島と夕焼けのイラスト">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "八丈島の交通と空",
+        "alternateName": "8jo.app",
+        "url": "https://8jo.app/",
+        "inLanguage": "ja-JP",
+        "description": "八丈島へ向かう飛行機・大型客船の運航目安と、島で過ごす日の夕焼け・星空の見えやすさ。三宅島・御蔵島への船の寄港や、過去の欠航傾向も調べられます。"
+      }
+    </script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #f6fafc;
+        background: #08131f;
+        font-family: system-ui, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+        line-height: 1.8;
+        letter-spacing: 0.02em;
+      }
+      main,
+      footer,
+      .frame {
+        width: min(1040px, 90%);
+        margin-inline: auto;
+      }
+      header {
+        background:
+          linear-gradient(0deg, #08131f 1%, transparent 25%),
+          linear-gradient(90deg, #111929d9, transparent 78%),
+          url("sunset.webp") 50% 73% / cover;
+        min-height: clamp(310px, 30vw, 420px);
+        padding-top: 24px;
+      }
+      .wordmark {
+        font-size: 22px;
+        color: #fff;
+        font-weight: 720;
+        letter-spacing: 0.04em;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      svg {
+        width: 30px;
+        height: 30px;
+        stroke: currentColor;
+        stroke-width: 1.55;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+      .wordmark svg {
+        width: 43px;
+        height: 42px;
+      }
+      h1 {
+        font-size: clamp(34px, 4.3vw, 52px);
+        line-height: 1.26;
+        margin: clamp(40px, 5vw, 80px) 0 12px;
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 15px #0e11245c;
+      }
+      p {
+        margin: 0;
+      }
+      .sub {
+        font-weight: 520;
+        font-size: 16px;
+        line-height: 1.9;
+        color: #fffbf4;
+        text-shadow: 1px 2px 10px #0c101b;
+      }
+      main {
+        margin-top: -1.65rem;
+      }
+      nav {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      a:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 3px;
+      }
+      .card {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 18px;
+        padding: 26px 24px;
+        align-items: center;
+        border: 1px solid #294454;
+        border-radius: 14px;
+        background: #102431;
+        --accent: #82d2ff;
+        transition:
+          background 0.2s,
+          border-color 0.2s;
+      }
+      .card:hover {
+        background: #173040;
+        border-color: var(--accent);
+      }
+      .card:nth-child(2) {
+        --accent: #7fe3d6;
+      }
+      .card:nth-child(3) {
+        --accent: #ffb986;
+      }
+      .card:nth-child(4) {
+        --accent: #bfc3ff;
+      }
+      .card i {
+        background: #ffffff08;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        color: var(--accent);
+      }
+      .card strong {
+        display: block;
+        font-size: 22px;
+        font-weight: 720;
+      }
+      .card small {
+        color: #c4d5de;
+        font-size: 14px;
+        display: block;
+      }
+      .arrow {
+        width: 21px;
+        color: var(--accent);
+      }
+      h2 {
+        margin: 36px 0 6px;
+        font-size: 17px;
+      }
+      .more {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 24px;
+      }
+      .more a,
+      footer a {
+        color: #a5dafa;
+        text-underline-offset: 0.28em;
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+      }
+      .more a {
+        padding: 6px 0;
+        font-size: 14px;
+      }
+      footer {
+        padding: 20px 0 32px;
+        border-top: 1px solid #253744;
+        margin-top: 28px;
+        font-size: 13px;
+        color: #a7bfcf;
+      }
+      footer p + p {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #8faabc;
+      }
+      @media (max-width: 800px) {
+        nav {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        header {
+          min-height: 270px;
+          background-position: 90% 70%;
+          padding-top: 14px;
+        }
+        h1 {
+          margin-top: 20px;
+          text-shadow: 0 2px 12px #101626b0;
+        }
+        .sub {
+          font-size: 14px;
+          text-shadow:
+            0 1px 5px #050b16,
+            0 0 18px #030718;
+        }
+        .card {
+          padding: 14px 16px;
+          gap: 14px;
+        }
+        .card strong {
+          font-size: 19px;
+        }
+        .card small {
+          font-size: 13px;
+        }
+        .card i {
+          width: 44px;
+          height: 44px;
+        }
+        .card i svg {
+          width: 26px;
+        }
+        .wordmark {
+          font-size: 19px;
+        }
+        .wordmark svg {
+          width: 36px;
+        }
+        .more {
+          display: grid;
+          gap: 0;
+        }
+        h2 {
+          margin-top: 24px;
+        }
+        footer {
+          margin-top: 16px;
+        }
+      }
+      @media (max-width: 390px) {
+        .card {
+          gap: 10px;
+          padding: 14px 12px;
+        }
+        .card strong {
+          font-size: 17px;
+        }
+        .card small {
+          font-size: 12px;
+        }
+        .card i {
+          width: 36px;
+          height: 36px;
+        }
+        .arrow {
+          width: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+      <defs>
+        <symbol viewBox="0 0 32 32" id="plane"><path d="M6 13l6.5 5-5 7-4-.4-1.3 1.3 5.3 1.3 1.4 4 1.8-2-.6-3.9 7.2-6 5.6 9.1 2.2-2.2-2.4-12 5-5c4.4-5 .2-7.6-4.1-3.6l-5 5-13-2.5-2.4 2.4z"/></symbol>
+        <symbol viewBox="0 0 32 32" id="ship"><path d="M7 24L3 15l13-5 13 5-4 9M16 10v11M7 13V6h18v7M12 6V3h8v3M2 26q3 4 7 0 4 4 7 0 4 4 7 0 4 4 7 0"/></symbol>
+        <symbol viewBox="0 0 32 32" id="sun"><path d="M2 20h28M7 24h18M12 28h8M8 20a8 8 0 1 1 16 0M16 3v4M4 8l3 3M28 8l-3 3M2 15l2 1M30 15l-2 1"/></symbol>
+        <symbol viewBox="0 0 32 32" id="star"><path d="M13 3Q14 15 24 16 14 17 13 29 12 17 2 16 12 15 13 3ZM25 2v8M21 6h8M25 22v6M22 25h6"/></symbol>
+        <symbol viewBox="0 0 24 24" id="arrow"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="frame">
+        <div class="wordmark"><svg aria-hidden="true" viewBox="0 0 46 40"><path d="M2 28h41M9 33h28M15 38h15M4 28q7-1 13-10l3.4-3q5.4 9.3 13 10.4L41 28M30 0Q31 8 39 9Q31 10 30 18Q29 10 21 9Q29 8 30 0M10 8Q10.7 12 15 13Q10.7 13.7 10 18Q9 13.7 5 13Q9 12 10 8"/></svg>8jo.app</div>
+        <h1>八丈島の交通と空</h1>
+        <p class="sub">島に渡る日の、飛行機と船。<br>島で過ごす日の、夕焼けと星空。</p>
+      </div>
+    </header>
+    <main>
+      <nav aria-label="交通と空の目安">
+        <a class="card" href="https://flights.8jo.app/">
+          <i><svg aria-hidden="true"><use href="#plane"/></svg></i>
+          <span><strong>飛行機の運航目安</strong><small>羽田から八丈島へ。ANAの3便を比較</small></span>
+          <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a class="card" href="https://38score.8jo.app/">
+          <i><svg aria-hidden="true"><use href="#ship"/></svg></i>
+          <span><strong>大型客船の運航目安</strong><small>三宅島・御蔵島・八丈島の寄港を確認</small></span>
+          <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a class="card" href="https://sunset.8jo.app/">
+          <i><svg aria-hidden="true"><use href="#sun"/></svg></i>
+          <span><strong>夕焼けスコア</strong><small>日没の時刻・方角と空の染まりやすさ</small></span>
+          <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+        <a class="card" href="https://star.8jo.app/">
+          <i><svg aria-hidden="true"><use href="#star"/></svg></i>
+          <span><strong>星空スコア</strong><small>雲と月明かりから、星を探す時間を選ぶ</small></span>
+          <svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg>
+        </a>
+      </nav>
+      <section>
+        <h2>過去の欠航傾向を調べる</h2>
+        <div class="more">
+          <a href="https://flights.8jo.app/wind/">飛行機と風向・風速</a>
+          <a href="https://flights.8jo.app/visibility/">飛行機と視界・雲・雨</a>
+          <a href="https://38score.8jo.app/trends/">八丈島着の船と波・気圧</a>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p>各スコアは個人が運営する参考指標です。最新の運航状況は <a href="https://www.ana.co.jp/fs/dom/jp/">ANA</a>・<a href="https://www.tokaikisen.co.jp/schedule/">東海汽船</a> でご確認ください。</p>
+      <p>南原千畳岩海岸から望む八丈小島のイラスト　島影は<a href="https://maps.gsi.go.jp/development/ichiran.html#dem">国土地理院の標高タイル</a>を加工して作成</p>
+    </footer>
+  </body>
+</html>

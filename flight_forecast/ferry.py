@@ -424,7 +424,7 @@ def _weather_for_board(now, path):
 
 
 def render_ferry(
-    now, page_url, *, cache=None, odpt_key="", breadcrumbs=None, operations=None, access_stats=None
+    now, page_url, *, cache=None, odpt_key="", structured_data=None, operations=None, access_stats=None
 ):
     """Keep an outage of the marine service isolated from the flight publication."""
     now = now.astimezone(JST)
@@ -433,7 +433,7 @@ def render_ferry(
     context = {
         "page_url": page_url,
         "access_stats": access_stats or {},
-        "breadcrumbs": breadcrumbs,
+        "structured_data": structured_data,
         "odpt_checked": report.issued and report.issued.strftime("%m/%d %H:%M"),
         "odpt_until": report.issued and int(report.issued.timestamp()) + DISPLAY_LIMIT,
         "odpt_partial": report.partial,

@@ -398,8 +398,6 @@
  ${week()}<section class="faq">
  <details><summary>${title}スコアの仕組み${ic("down")}</summary>${how()}</details>
  <details><summary>天候信頼度について${ic("down")}</summary>${guide()}</details>
- <p>過去の観察実績による検証前の参考指標です。見える確率を表すものではありません。八丈島空港付近を代表地点とし、山や建物、街灯の影響は含みません。</p>
- <p>観察は安全な場所で行い、${star ? "暗い海岸や崖には近づかないでください。" : "太陽は直接見つめないでください。"}</p>
  </section></div>`;
     status();
   }

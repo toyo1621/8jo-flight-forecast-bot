@@ -18,31 +18,11 @@ def export_ferry(source, target, html, trends_html, manifest):
 
     target.mkdir(exist_ok=False)
     preview = FERRY_URL != FERRY
-    schema = {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "三御八航路 運航の目安",
-        "url": FERRY_URL,
-    }
-    html = re.sub(
-        r'<script type="application/ld\+json">.*?</script>',
-        '<script type="application/ld+json">'
-        + json.dumps(schema, ensure_ascii=False)
-        + "</script>",
-        html,
-        count=1,
-        flags=re.DOTALL,
-    )
     html = html.replace("../static/", "/static/").replace(
         'href="../"', f'href="{SITE_URL}"'
     )
     identity = f'<meta name="forecast-artifact-id" content="{manifest["artifact_id"]}">'
-    html = html.replace(
-        "</head>",
-        f'<meta property="og:url" content="{FERRY_URL}">'
-        '<meta property="og:title" content="三御八航路 運航の目安">'
-        f"{identity}</head>",
-    )
+    html = html.replace("</head>", f"{identity}</head>")
     # The trends page is one level deeper than the board. Its ../ link
     # stays relative so it goes back to the ferry site, not to the flights.
     trends_html = trends_html.replace("../../static/", "/static/")

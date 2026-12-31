@@ -39,7 +39,7 @@ jobs:
           node-version: "22"
       - name: Check deployment safeguards
         run: node --test ops/sky-deploy/*.test.mjs
-      - name: Test and build both sky sites
+      - name: Test and build both sky sites and the 8jo.app home page
         working-directory: ops/sky
         run: |
           python -m pip install -r requirements.txt
@@ -53,6 +53,7 @@ jobs:
         with:
           name: ${{ steps.bundle.outputs.name }}
           path: |
+            ops/sky/dist/home/
             ops/sky/dist/star/
             ops/sky/dist/sunset/
           if-no-files-found: error
@@ -64,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        site: [star, sunset]
+        site: [home, star, sunset]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -79,7 +80,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --prefix ops/publication-watchdog --ignore-scripts
-      - name: Publish and verify ${{ matrix.site }}.8jo.app
+      - name: Publish and verify ${{ matrix.site }}
         env:
           CLOUDFLARE_ACCOUNT_ID: e04e898ef9b59ba3f3397229de4cff71
           CLOUDFLARE_API_TOKEN: ${{ secrets.SKY_WORKERS_TOKEN || secrets.FERRY_WORKERS_TOKEN }}

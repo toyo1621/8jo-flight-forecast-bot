@@ -56,11 +56,28 @@ VISIBILITY_URL = f"{SITE_URL}visibility/"
 ABOUT_URL = f"{SITE_URL}about/"
 PRIVACY_URL = f"{SITE_URL}privacy/"
 FLIGHTS_URL = f"{SITE_URL}flights/"
-DEFAULT_TITLE = "八丈島の飛行機運航目安｜羽田便の天気・過去実績"
+DEFAULT_TITLE = "八丈島の飛行機｜羽田発ANA便の運航目安と欠航傾向"
 DEFAULT_DESCRIPTION = (
-    "羽田空港から八丈島空港へ向かうANA便の運航目安を、JMA主予報、"
-    "GFS・ECMWF、台風影響度、過去実績から確認できます。"
+    "今日から10日先まで、羽田発・八丈島行きのANA3便の運航目安を便ごとに確認できます。"
+    "風や視界、雨の影響と、過去の欠航・引き返しの傾向を掲載。最新の運航状況はANA公式でご確認ください。"
 )
+
+
+def archive_description(day):
+    results = [
+        f"{label}{day[key]}便"
+        for key, label in (
+            ("operated_count", "運航"),
+            ("cancelled_count", "欠航"),
+            ("returned_count", "引き返し"),
+            ("missing_count", "結果未取得"),
+        )
+        if day[key]
+    ]
+    return (
+        f"{day['long_date_label']}の羽田発・八丈島行きANA便は{'、'.join(results)}。"
+        "便ごとに当時の運航参考スコアと気象条件、実際の運航結果を照らし合わせられます。"
+    )
 
 
 def breadcrumb_schema(*items):
@@ -257,7 +274,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
         (
             output_dir / "forecast" / day["date"] / "index.html",
             f"{SITE_URL}forecast/{day['date']}/",
-            day,
+            {**day, "search_description": archive_description(day)},
         )
         for day in historical_days
     ]
@@ -593,7 +610,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
                             "Article",
                             f"{day['long_date_label']}の八丈島便 公開時予測と運航結果",
                             page_url,
-                            "羽田発八丈島行きANA3便の公開時スコア、天気、実際の運航結果です。",
+                            day["search_description"],
                             (
                                 ("トップ", SITE_URL),
                                 ("過去の予測と運航結果", HISTORY_URL),
@@ -637,7 +654,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             )
             for page in flight_pages
         ]
-        not_found_html = render_template("404.html")
+        not_found_html = render_template("404.html", site_url=SITE_URL)
         # Flight rendering can span midnight. Date the marine API request
         # independently while preserving explicit test/reference clocks.
         ferry_time = now_provider().astimezone(JST) if live_build else current_time
@@ -645,7 +662,17 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             ferry_time,
             FERRY_URL,
             access_stats=ferry_stats,
-            breadcrumbs=breadcrumb_schema(("トップ", SITE_URL), ("三御八航路 運航の目安", None)),
+            structured_data=(
+                {
+                    "@context": "https://schema.org",
+                    "@type": "WebSite",
+                    "name": "三御八航路 運航の目安",
+                    "url": FERRY_URL,
+                    "inLanguage": "ja-JP",
+                }
+                if FERRY_URL == FERRY
+                else breadcrumb_schema(("トップ", SITE_URL), ("三御八航路 運航の目安", None))
+            ),
             cache=FERRY_CACHE if live_build else None,
             operations=load_operations(ferry_time) if live_build else None,
             odpt_key=os.environ.get("FERRY_ODPT_API_KEY", "") if live_build else "",
@@ -722,7 +749,7 @@ def build_site(output_dir=DIST_DIR, current_time=None, now_provider=None):
             add_brand_assets(page_html, asset_prefix="../"), encoding="utf-8"
         )
     output_dir.joinpath("404.html").write_text(
-        add_brand_assets(not_found_html), encoding="utf-8"
+        add_brand_assets(not_found_html, asset_prefix=SITE_URL), encoding="utf-8"
     )
     for page_path, page_html in [
         *rendered_date_pages,

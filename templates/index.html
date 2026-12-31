@@ -4,8 +4,8 @@
   {% set asset_prefix = asset_prefix|default("", true) %}
   {% set site_url = site_url|default("https://toyo1621.github.io/8jo-flight-forecast-bot/") %}
   {% set page_url = page_url|default(site_url) %}
-  {% set page_title = page_title|default("八丈島の飛行機運航目安｜羽田便の天気・過去実績") %}
-  {% set page_description = page_description|default("羽田空港から八丈島空港へ向かうANA便の運航目安を、JMA主予報、GFS・ECMWF、台風影響度、過去実績から確認できます。") %}
+  {% set page_title = page_title|default("八丈島の飛行機｜羽田発ANA便の運航目安と欠航傾向") %}
+  {% set page_description = page_description|default("今日から10日先まで、羽田発・八丈島行きのANA3便の運航目安を便ごとに確認できます。風や視界、雨の影響と、過去の欠航・引き返しの傾向を掲載。最新の運航状況はANA公式でご確認ください。") %}
   {% set page_heading = page_heading|default("八丈島便 運航の目安") %}
   {% set page_variant = page_variant|default("home") %}
   <meta charset="utf-8">
@@ -327,6 +327,16 @@
     {% endif %}
     {% endif %}
 
+    {% if page_variant == "date" %}
+    <nav class="forecast-index" aria-labelledby="date-links-title">
+      <h2 id="date-links-title">この日の運航目安を詳しく見る</h2>
+      <div class="forecast-index-links">
+        <a href="{{ asset_prefix }}guide/">参考スコアと気象モデルの見方</a>
+        <a href="{{ asset_prefix }}wind/">風向・風速別の欠航傾向</a>
+        <a href="{{ asset_prefix }}visibility/">視界・雲・雨と欠航の関係</a>
+      </div>
+    </nav>
+    {% else %}
     <section class="about" aria-labelledby="about-title">
       <h2 id="about-title">このサイトについて</h2>
 
@@ -361,6 +371,7 @@
         <p class="reference-link"><a href="https://www.jma.go.jp/jma/kishou/minkan/kyoka.html" rel="noreferrer">気象業務法・気象予報業務許可について</a></p>
       </article>
     </section>
+    {% endif %}
 
     {% if page_variant == "home" %}
       <section class="analysis-links" aria-labelledby="analysis-links-title">
@@ -375,6 +386,7 @@
           <a class="secondary-link" href="{{ ferry_url }}">大型客船はこちら</a>
         </nav>
       {% endif %}
+      {% include "_sky_links.html" %}
     {% endif %}
 
     <footer>

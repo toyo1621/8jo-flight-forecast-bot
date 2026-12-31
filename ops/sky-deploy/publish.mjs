@@ -87,8 +87,14 @@ export async function verify(host, sha, attempts, read = readPublic) {
   throw new Error(`Could not verify the deployed revision over HTTPS at ${host}`);
 }
 
+export function hostname(site) {
+  if (site === "home") return "8jo.app";
+  if (site === "star" || site === "sunset") return `${site}.8jo.app`;
+  throw new Error("Unknown site");
+}
+
 export function config(site) {
-  if (!["star", "sunset"].includes(site)) throw new Error("Unknown site");
+  hostname(site); // Validate the allowlist before deriving a worker or asset path.
   return {
     name: `8jo-${site}`, compatibility_date: "2026-01-01",
     workers_dev: true, preview_urls: false, keep_vars: true,
@@ -98,13 +104,17 @@ export function config(site) {
 
 async function main(site) {
   const settings = config(site);
-  const worker = settings.name, host = `${site}.8jo.app`;
+  const worker = settings.name, host = hostname(site);
   const dir = import.meta.dirname, assets = resolve(dir, settings.assets.directory);
   const sha = process.env.GITHUB_SHA;
   if (process.env.GITHUB_REPOSITORY !== repo || process.env.GITHUB_REF !== "refs/heads/main" ||
       !/^[0-9a-f]{40}$/.test(sha) ||
       JSON.parse(readFileSync(join(assets, "version.json"))).code_version !== sha ||
-      !readFileSync(join(assets, "index.html")).length) throw new Error("Unverified sky build");
+      !readFileSync(join(assets, "index.html"), "utf8").includes(`rel="canonical" href="https://${host}/"`) ||
+      !readFileSync(join(assets, "sitemap.xml"), "utf8").includes(`<loc>https://${host}/</loc>`) ||
+      !readFileSync(join(assets, "robots.txt"), "utf8").includes(`Sitemap: https://${host}/sitemap.xml`)) {
+    throw new Error(`Unverified build for ${host}`);
+  }
   const { subdomain } = await cloudflare("subdomain");
   if (typeof subdomain !== "string" || !/^[a-z0-9-]{1,63}$/.test(subdomain)) throw new Error("Missing workers.dev subdomain");
   const dev = `${worker}.${subdomain}.workers.dev`;
