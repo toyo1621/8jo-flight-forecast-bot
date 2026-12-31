@@ -1,0 +1,110 @@
+name: One-time winter flight totals
+
+on:
+  push:
+    branches: ['verify/yearend-hac-20261231']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evaluate:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == 'dbf4a7e2f49d8aef48ae6135edda02abd5e52181' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          ref: "dbf4a7e2f49d8aef48ae6135edda02abd5e52181"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies
+        run: python -m pip install --quiet -r requirements.txt -c requirements.lock
+      - name: Authenticate via the existing evaluation identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Read completed winter results once and show totals
+        run: |
+          python - <<'PYTHON'
+          """One read-only check for completed winters. Emit aggregate counts only."""
+          from collections import Counter, defaultdict
+          from datetime import date, timedelta
+          import json
+          import sys
+
+          from google.cloud import bigquery
+          from flight_forecast.bigquery_storage import settings, table_path
+          from flight_forecast.flight_metadata import normalize_status, OPERATED_STATUSES, VALID_STORED_STATUSES
+
+          def classify(data):
+              rows = defaultdict(list)
+              for r in data:
+                  d = r['date']
+                  rows[d, r['flight_number']].append(r)
+              years = sorted({d.year - int(d.month == 1) for d, f in rows})
+              stats = {}
+              for y in years:
+                  periods = defaultdict(Counter)
+                  for offset in range(62):
+                      day = date(y,12,1) + timedelta(days=offset)
+                      periods_today = ['newyear' if 28 <= offset < 34 else 'other',
+                                       'wide' if 26 <= offset < 36 else 'outside',
+                                       'dec29_31' if 28 <= offset < 31 else 'jan1_3' if 31 <= offset < 34 else 'rest']
+                      counts = Counter()
+                      for f in ('ANA1891','ANA1893','ANA1895'):
+                          found = rows.get((day,f), [])
+                          if len(found) != 1:
+                              counts['duplicate' if found else 'missing'] += 1
+                              continue
+                          r = found[0]
+                          st = normalize_status(r['status'])
+                          if st not in VALID_STORED_STATUSES or r['outcome_state'] not in (None, 'confirmed'):
+                              counts['unknown'] += 1
+                              continue
+                          counts['known'] += 1
+                          counts['legacy' if r['outcome_state'] is None else 'confirmed'] += 1
+                          if st in OPERATED_STATUSES:
+                              counts['arrived'] += 1
+                          else:
+                              counts['disruption'] += 1
+                              counts['canceled' if st=='欠航' else 'returned'] += 1
+                              if st=='欠航' and any(s in (r['status_reason'] or '') for s in ('引き返','引返')):
+                                  counts['return_in_cancel_reason'] += 1
+                      counts['days'] += 1
+                      if counts['known'] == 3:
+                          counts['complete_days'] += 1
+                          counts['any_failure'] += int(counts['disruption']>0)
+                          counts['all_failed'] += int(counts['disruption']==3)
+                      for name in periods_today:
+                          periods[name].update(counts)
+                  stats[y] = {k:dict(v) for k,v in periods.items() if k != 'rest'}
+              return stats
+
+          def main():
+              cfg = settings()
+              client = bigquery.Client(project=cfg['project'], location=cfg['location'])
+              sql = f"""
+              SELECT date, flight_number, status, status_reason, outcome_state
+              FROM `{table_path(cfg)}`
+              WHERE date BETWEEN DATE '1991-12-01' AND DATE '2026-01-31'
+                AND EXTRACT(MONTH FROM date) IN (12,1)
+                AND flight_number IN ('ANA1891','ANA1893','ANA1895')
+              """
+              config = bigquery.QueryJobConfig(maximum_bytes_billed=100_000_000, use_legacy_sql=False)
+              summary = classify(client.query(sql, job_config=config).result())
+              for y, s in summary.items():
+                  print('WINTER_TOTALS', y, json.dumps(s,sort_keys=True),flush=True)
+              print('WINTER_COUNT',len(summary))
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except Exception as exc:
+                  print('Winter query unavailable', type(exc).__name__)
+                  sys.exit(1)
+          PYTHON
