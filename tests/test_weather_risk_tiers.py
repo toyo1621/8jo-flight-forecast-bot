@@ -4,6 +4,10 @@ from itertools import pairwise
 import pytest
 
 from flight_forecast.forecast_engine import predict_flight_probability
+from flight_forecast.web_app import (
+    calculate_ensemble_evaluation,
+    deterministic_risk_summary,
+)
 
 
 def history(wind_speed, wind_gusts):
@@ -26,6 +30,11 @@ def history(wind_speed, wind_gusts):
         (15.0, 0.925, "突風注意中"),
         (19.99, 0.925, "突風注意中"),
         (20.0, 0.80, "突風注意大"),
+        (24.999, 0.80, "突風注意大"),
+        (25.0, 0.70, "突風注意特大"),
+        (29.999, 0.70, "突風注意特大"),
+        (30.0, 0.60, "突風注意特大"),
+        (35.0, 0.60, "突風注意特大"),
     ],
 )
 def test_gust_risk_tiers(gust, factor, label):
@@ -37,8 +46,23 @@ def test_gust_risk_tiers(gust, factor, label):
     assert result["probability"] == min(97.0, 100.0 * factor)
     if label:
         assert label in result["warning_msg"]
+        assert deterministic_risk_summary(result) == label
     else:
         assert "突風注意" not in result["warning_msg"]
+
+
+def test_ensembles_score_gusts_per_member_and_group_the_two_highest_tiers():
+    members = [
+        {"_model": "gfs_seamless", "wind_gusts": gust} for gust in (24.99, 25, 30)
+    ] + [{"_model": "ecmwf_ifs025", "wind_gusts": 30}]
+    baseline = {"wind_direction": 90, "wind_speed": 3, "wind_gusts": 28,
+                "cloud_cover_low": 20, "visibility": 15}
+    result = calculate_ensemble_evaluation(members, baseline, history=history(3, 28))
+    assert result.model_probabilities == {"gfs_seamless": 70, "ecmwf_ifs025": 60}
+    assert result.model_risks == {
+        "gfs_seamless": "突風注意特大 (2/3通り)、突風注意大 (1/3通り)",
+        "ecmwf_ifs025": "突風注意特大 (1/1通り)",
+    }
 
 
 @pytest.mark.parametrize(
@@ -113,6 +137,10 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
         (150, 10, 16, {"southerly": 0.80, "gust": 0.9625}, 0.77),
         (210, 5, 21, {"gust": 0.80, "southerly": 0.9875}, 0.79),
         (90, 6.5, 20, {"gust": 0.80, "wind": 0.975}, 0.78),
+        (278, 10.31, 27.9, {"gust": 0.70, "wind": 0.95}, 0.665),
+        (288, 12.11, 28, {"gust": 0.70, "wind": 0.95}, 0.665),
+        (288, 12.11, 30, {"gust": 0.60, "wind": 0.95}, 0.57),
+        (45, 10, 30, {"gust": 0.60, "northeast_gust": 0.93}, 0.558),
         (150, 10, 21, {"southerly": 0.80, "gust": 0.90}, 0.72),
         (90, 10, 16, {"wind": 0.90, "gust": 0.98125}, 0.883125),
         (45, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
@@ -153,7 +181,7 @@ def test_directional_penalties_with_severe_gusts_and_clear_visibility(speed):
 def test_wind_boundaries_keep_factor_product_and_only_raise_score_on_entering_relief(direction):
     results = []
     speeds = (3.99, 4.0, 6.49, 6.5, 8.99, 9.0, 9.99, 10.0)
-    gusts = (9.99, 10.0, 14.99, 15.0, 19.99, 20.0)
+    gusts = (9.99, 10.0, 14.99, 15.0, 19.99, 20.0, 24.99, 25.0, 29.99, 30.0)
     for speed in speeds:
         row = []
         for gust in gusts:

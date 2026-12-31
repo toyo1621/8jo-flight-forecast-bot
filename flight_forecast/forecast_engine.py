@@ -4,13 +4,11 @@ import json
 from flight_forecast.app_config import (
     EXTREME_VISIBILITY_PROBABILITY_MULTIPLIER,
     EXTREME_VISIBILITY_RISK_KM,
-    GUST_PROBABILITY_MULTIPLIER,
     GUST_RISK_MS,
+    GUST_TIERS,
     LOW_CLOUD_PROBABILITY_MULTIPLIER,
     LOW_CLOUD_RISK_PERCENT,
     MAX_PROBABILITY,
-    MODERATE_GUST_PROBABILITY_MULTIPLIER,
-    MODERATE_GUST_RISK_MS,
     MODERATE_VISIBILITY_PROBABILITY_MULTIPLIER,
     MODERATE_VISIBILITY_RISK_KM,
     MODERATE_WIND_PROBABILITY_MULTIPLIER,
@@ -21,8 +19,6 @@ from flight_forecast.app_config import (
     PRECIPITATION_PROBABILITY_MULTIPLIER,
     PRECIPITATION_RISK_MM,
     SECONDARY_WIND_PENALTY_WEIGHT,
-    SEVERE_GUST_PROBABILITY_MULTIPLIER,
-    SEVERE_GUST_RISK_MS,
     SEVERE_LOW_CLOUD_PROBABILITY_MULTIPLIER,
     SEVERE_LOW_CLOUD_RISK_PERCENT,
     SEVERE_PRECIPITATION_PROBABILITY_MULTIPLIER,
@@ -255,15 +251,7 @@ def predict_flight_probability(
     # 3. 台風・強風による補正
     is_windy = False
     if wind_gusts is not None and wind_gusts >= GUST_RISK_MS:
-        if wind_gusts >= SEVERE_GUST_RISK_MS:
-            factor = SEVERE_GUST_PROBABILITY_MULTIPLIER
-            label = "大"
-        elif wind_gusts >= MODERATE_GUST_RISK_MS:
-            factor = MODERATE_GUST_PROBABILITY_MULTIPLIER
-            label = "中"
-        else:
-            factor = GUST_PROBABILITY_MULTIPLIER
-            label = "小"
+        _, factor, label = next(tier for tier in reversed(GUST_TIERS) if wind_gusts >= tier[0])
         wind_factors["gust"] = adjusted_gust_factor(factor, wind_direction, wind_speed, wind_gusts)
         is_windy = True
         warnings.append(f"突風注意{label} (予報突風: {wind_gusts} m/s)")

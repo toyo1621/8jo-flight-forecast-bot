@@ -12,7 +12,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2026-12-24-day2-4-caps"
+FORECAST_CONFIG_VERSION = "2027-01-01-gust-tiers"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -75,6 +75,14 @@ MODERATE_GUST_RISK_MS = 15.0
 MODERATE_GUST_PROBABILITY_MULTIPLIER = 0.925
 SEVERE_GUST_RISK_MS = 20.0
 SEVERE_GUST_PROBABILITY_MULTIPLIER = 0.8
+# Inclusive lower bound (m/s), multiplier and warning level, in ascending order.
+GUST_TIERS = (
+    (GUST_RISK_MS, GUST_PROBABILITY_MULTIPLIER, "小"),
+    (MODERATE_GUST_RISK_MS, MODERATE_GUST_PROBABILITY_MULTIPLIER, "中"),
+    (SEVERE_GUST_RISK_MS, SEVERE_GUST_PROBABILITY_MULTIPLIER, "大"),
+    (25.0, 0.70, "特大"),
+    (30.0, 0.60, "特大"),
+)
 GUST_RELIEF_GAP_LIMIT_MS = 7.5
 GUST_RELIEF_CROSSWIND_LIMIT_MS = 10.0
 WIND_RISK_MS = 4.0
