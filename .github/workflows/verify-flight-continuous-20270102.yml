@@ -1,0 +1,540 @@
+name: One-time continuous flight history comparison
+
+on:
+  push:
+    branches: ['verify/flight-continuous-20270102']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evaluate:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == '40e83c803769b1a0b509b994408751919a8aa4d4' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          ref: "40e83c803769b1a0b509b994408751919a8aa4d4"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies
+        run: python -m pip install --quiet -r requirements.txt -c requirements.lock
+      - name: Authenticate via the existing evaluation identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Compare continuous weights and gust adjustments (aggregate metrics only)
+        run: |
+          python - <<'PYTHON'
+          """One-time, read-only paired replay for continuous historic weights and gust adjustments. Counts and aggregate metrics only."""
+
+          import json
+          import math
+          import random
+          import sys
+          from collections import Counter, defaultdict
+          from datetime import date, datetime
+          from unittest.mock import patch
+
+          from flight_forecast import (
+              app_config as cfg,
+          )
+          from flight_forecast import (
+              forecast_evaluation as fe,
+          )
+          from flight_forecast import (
+              risk_evaluation as risk,
+          )
+          from flight_forecast.flight_metadata import (
+              OPERATED_STATUSES,
+              VALID_STORED_STATUSES,
+              normalize_status,
+          )
+          from flight_forecast.forecast_engine import predict_flight_probability
+          from flight_forecast.history_selection import (
+              valid_number,
+              valid_wind,
+          )
+          from flight_forecast.score_limits import bounded_score
+
+          START, CUT, END = date(2026, 7, 1), date(2026, 12, 1), date(2026, 12, 31)
+          FLIGHTS = {f["number"] for f in cfg.FLIGHTS}
+          FIELDS = (
+              "wind_direction",
+              "wind_speed",
+              "wind_gusts",
+              "visibility",
+              "precipitation",
+              "cloud_cover_low",
+          )
+          PRE = {("2026-09-20", f) for f in FLIGHTS} | {("2026-09-21", f) for f in FLIGHTS}
+          EARLY = {
+              "2026-10-06": ("35", "09:00"),
+              "2026-12-17": ("3", "11:14"),
+              "2026-12-20": ("5", "07:23"),
+              "2026-12-25": ("35", "08:11"),
+          }
+
+
+          # Keys use the last digit of the flight number, not the daily sequence.
+          def emit(*data):
+              print(
+                  "KERN27 " + json.dumps(data, allow_nan=False, separators=(",", ":")), flush=True
+              )
+
+
+          def before_notice(r):
+              day, f = r["target_date"].isoformat(), r["flight_number"]
+              if (day, f) in PRE:
+                  return False
+              digits, t = EARLY.get(day, ("", "00:00"))
+              return f[-1] not in digits or r["published_at"] < datetime.fromisoformat(
+                  day + "T" + t
+              ).replace(tzinfo=cfg.JST)
+
+
+          def prepare(rows):
+              count = Counter((r["date"], r["flight_number"]) for r in rows)
+              history = []
+              for r in rows:
+                  key = (r["date"], r["flight_number"])
+                  if count[key] != 1 or r["flight_number"] not in FLIGHTS or not valid_wind(r):
+                      continue
+                  status = normalize_status(r["status"])
+                  if status not in VALID_STORED_STATUSES or r.get("outcome_state") not in (
+                      None,
+                      "confirmed",
+                  ):
+                      continue
+                  stamps = [
+                      fe._parse_timestamp(r.get(k)) for k in ("outcome_observed_at", "created_at")
+                  ]
+                  history.append(
+                      dict(
+                          r, status=status, available=max((v for v in stamps if v), default=None)
+                      )
+                  )
+              return history
+
+
+          def taper(z):
+              # Same integrated width as the original +/- one-unit filter.
+              if z <= 0.5:
+                  return 1.0
+              if z >= 1.5:
+                  return 0.0
+              return (1 + math.cos(math.pi * (z - 0.5))) / 2
+
+
+          def continuous(w, prior):
+              # No support-count-triggered change in radius. A continuous interpolation
+              # reduces the extra emphasis on distance below 15 m/s.
+              g, v, a = w["wind_gusts"], w["wind_speed"], w["wind_direction"]
+              emphasis = 1 - taper((g - 9) / 6)
+              close = close_y = wide = wide_y = 0.0
+              count = 0
+              for r in prior:
+                  dg = abs(g - r["wind_gusts"])
+                  dv = abs(v - r["wind_speed"])
+                  da = abs(a - r["wind_direction"]) % 360
+                  da = min(da, 360 - da)
+                  outer = taper(da / 45) * taper(dv / 5) * taper(dg / 8)
+                  if outer <= 0:
+                      continue
+                  count += 1
+                  inner = taper(da / 20) * taper(dv / 3) * taper(dg / 5)
+                  y = int(r["status"] in OPERATED_STATUSES)
+                  dist = da / 20 + dv / 3 + 1.5 * dg / 5
+                  weight = 1 - emphasis + emphasis / (1 + dist)
+                  close += inner * weight
+                  close_y += inner * weight * y
+                  wide += outer * weight
+                  wide_y += outer * weight * y
+              if count < 5 or wide <= 0:
+                  return None
+              # Normalized local support blends in a wider estimate for rare weather.
+              # Squaring the local mass keeps the ratio continuous even at zero.
+              return {
+                  f"kernel{b}": 100
+                  * (close * close_y + b * b * wide_y / wide)
+                  / (close * close + b * b)
+                  for b in (2, 5)
+              }
+
+
+          def predict(w, prior, storm=1.0, lead=0, flight=None):
+              def engine():
+                  return predict_flight_probability(
+                      **{k: w.get(k) for k in FIELDS}, flight_number=flight, history=prior
+                  )
+
+              ref = engine()
+              if ref["probability"] is None:
+                  return None
+
+              def final(result):
+                  value = (
+                      result["probability"]
+                      if storm == 1
+                      else round(result["base_probability"] * result["weather_factor"] * storm, 1)
+                  )
+                  return bounded_score(value, lead)
+
+              g = w["wind_gusts"]
+              terms, _ = risk._terms(w)
+              x = g * abs(
+                  math.sin(math.radians(w["wind_direction"] - cfg.HACHIJO_RUNWAY_TRUE_HEADING))
+              )
+              raw = None
+              if (
+                  15 <= g < 20
+                  and x < 10
+                  and storm == 1
+                  and not set(terms).difference({"gust", "wind"})
+              ):
+                  raw = max(terms["gust"], 0.9625)
+              if 23 <= g < 27:
+                  raw = round(0.80 - 0.025 * (g - 23), 6)
+              ab = ref
+              if raw is not None:
+                  with patch(
+                      "flight_forecast.forecast_engine.adjusted_gust_factor", return_value=raw
+                  ):
+                      ab = engine()
+              values = {"now": final(ref), "AB": final(ab)}
+              matched = continuous(w, prior)
+              for k in ("kernel2", "kernel5"):
+                  if matched is None:
+                      values[k] = values["AB"]
+                      continue
+                  p = matched[k]
+                  if storm != 1:
+                      p = round(p, 1) * ab["weather_factor"] * storm
+                  else:
+                      for f in ab["weather_factors"].values():
+                          p *= f
+                  values[k] = bounded_score(round(p, 1), lead)
+              return values, matched
+
+
+          def score(s, history, stress):
+              d = s["target_date"]
+              t = s["prediction_generated_at"]
+              cut = t.astimezone(cfg.JST).date()
+              lead = (d - cut).days
+              data = risk._object(s["weather_json"])
+              w = risk._object(data.get("weather", data))
+              if not valid_wind(w):
+                  return None
+              detail = risk._object(s["factor_breakdown_json"])
+              storm = (
+                  detail.get("typhoon_factor")
+                  if detail.get("typhoon_adjustment_status") == "applied"
+                  else 1
+              )
+              if not valid_number(storm, 1):
+                  return None
+              prior = [
+                  r for r in history if r["date"] < cut and r["available"] and r["available"] < t
+              ]
+              prediction = predict(w, prior, storm, lead, s["flight_number"])
+              if prediction is None:
+                  return None
+              scores, candidates = prediction
+              g = w["wind_gusts"]
+              offsets = []
+              if stress:
+                  for delta in (-0.1, 0.1):
+                      if g + delta < 0:
+                          continue
+                      adj = predict(
+                          {**w, "wind_gusts": round(g + delta, 6)},
+                          prior,
+                          storm,
+                          lead,
+                          s["flight_number"],
+                      )
+                      if adj:
+                          offsets.append(
+                              {k: round(abs(adj[0][k] - p), 2) for k, p in scores.items()}
+                          )
+              return {
+                  "d": d,
+                  "f": s["flight_number"],
+                  "y": s["outcome"],
+                  "s": scores,
+                  "g": g,
+                  "c": candidates,
+                  "stress": offsets,
+              }
+
+
+          def metrics(rows, name, bootstrap=False, reference="now"):
+              by_week = defaultdict(list)
+              sq = 0.0
+              miss = miss75 = false = false75 = hit = changed = rescued = new_false = lost = (
+                  saved
+              ) = 0
+              affected_days = set()
+              for r in rows:
+                  y = r["y"]
+                  p, b = r["s"][name], r["s"][reference]
+                  loss = (p / 100 - y) ** 2
+                  sq += loss
+                  by_week[r["d"].isocalendar()[:2]].append(loss - (b / 100 - y) ** 2)
+                  miss += int(not y and p >= 60)
+                  miss75 += int(not y and p >= 75)
+                  false += int(y and p < 60)
+                  false75 += int(y and p < 75)
+                  if p != b:
+                      changed += 1
+                      hit += 1 - y
+                      affected_days.add(r["d"])
+                  rescued += int(not y and p < 60 <= b)
+                  new_false += int(y and p < 60 <= b)
+                  lost += int(not y and b < 60 <= p)
+                  saved += int(y and b < 60 <= p)
+              result = [
+                  round(sq / len(rows), 8),
+                  miss,
+                  false,
+                  miss75,
+                  false75,
+                  changed,
+                  hit,
+                  len(affected_days),
+                  rescued,
+                  new_false,
+                  lost,
+                  saved,
+              ]
+              if bootstrap and name != reference and len(by_week) >= 3:
+                  blocks = [(len(b), sum(b)) for _, b in sorted(by_week.items())]
+                  rng = random.Random(20270101)
+                  samples = []
+                  for _ in range(5000):
+                      draw = rng.choices(blocks, k=len(blocks))
+                      samples.append(sum(s for n, s in draw) / sum(n for n, s in draw))
+                  samples.sort()
+                  result.extend(round(samples[i], 8) for i in (125, 4874))
+              return result
+
+
+          def report(label, rows):
+              if not rows:
+                  emit(label, "empty")
+                  return
+              keys = list(rows[0]["s"])
+
+              def group(name, items, boot=False):
+                  if not items:
+                      return
+                  frame = [
+                      len(items),
+                      sum(1 - r["y"] for r in items),
+                      len({r["d"] for r in items}),
+                      len({r["d"] for r in items if not r["y"]}),
+                  ]
+                  emit(label, name, frame, {k: metrics(items, k, boot) for k in keys})
+
+              emit(
+                  label, "period", str(min(r["d"] for r in rows)), str(max(r["d"] for r in rows))
+              )
+              group("all", rows, True)
+              emit(
+                  label,
+                  "vs_parent",
+                  {k: metrics(rows, k, True, "AB") for k in keys if k.startswith("kernel")},
+              )
+              group("early", [r for r in rows if r["d"] < CUT])
+              group("recent", [r for r in rows if r["d"] >= CUT])
+              if label in ("before_flight", "clean"):
+                  group("dec", [r for r in rows if r["d"].month == 12])
+                  group("prior_year", [r for r in rows if r["d"] <= END])
+                  for f in sorted(FLIGHTS):
+                      group(f, [r for r in rows if r["f"] == f])
+                  for name, low, high in (("lt15", 0, 15), ("15-20", 15, 20), ("ge20", 20, 999)):
+                      group(name, [r for r in rows if low <= r["g"] < high])
+                  for month in (9, 10, 11):
+                      group("m" + str(month), [r for r in rows if r["d"].month == month])
+                  emit(
+                      label,
+                      "fallback",
+                      {k: sum(not r["c"] for r in rows) for k in ("kernel2", "kernel5")},
+                  )
+                  for band, minimum in (("all", 0), ("strong", 15)):
+                      offsets = [o for r in rows if r["g"] >= minimum for o in r["stress"]]
+                      if not offsets:
+                          continue
+
+                      def jumps(k, offsets=offsets):
+                          z = sorted(o[k] for o in offsets)
+                          return [
+                              round(sum(z) / len(z), 4),
+                              z[math.ceil(0.95 * len(z)) - 1],
+                              max(z),
+                              sum(v >= 5 for v in z),
+                          ]
+
+                      emit(label, "stability_" + band, len(offsets), {k: jumps(k) for k in keys})
+
+
+          def evaluate(data, full):
+              filtered, _ = fe.partition_evaluable_predictions(data)
+              stamps = (
+                  "prediction_generated_at",
+                  "published_at",
+                  "weather_valid_at",
+                  "weather_retrieved_at",
+                  "result_recorded_at",
+              )
+              typed = [
+                  {**r, **{k: fe._parse_timestamp(r.get(k)) for k in stamps}}
+                  for r in filtered
+                  if r["model"] == cfg.JMA_MODEL_NAME
+              ]
+              history = prepare(full)
+              emit("overall", "eligible_snapshots", len(typed))
+              with patch.object(risk, "_window_summary", lambda candidates, end: candidates):
+                  review = risk.review(typed, full, START, date(2027, 1, 1))
+                  clean = risk.review(
+                      [r for r in typed if r["published_at"] and before_notice(r)],
+                      full,
+                      START,
+                      date(2027, 1, 1),
+                  )
+              emit(
+                  "overall",
+                  "available",
+                  review["history"]["flights"],
+                  review["history"]["non_operated"],
+                  len(history),
+                  sum(r["available"] is None for r in history),
+              )
+              windows = review["windows"]
+              windows["clean"] = clean["windows"]["before_flight"]
+              cache = {}
+              for label in ("before_flight", "clean", "morning", "evening_before"):
+                  rows = []
+                  for r in windows[label]:
+                      if r["snapshot_id"] not in cache:
+                          cache[r["snapshot_id"]] = score(
+                              r, history, label in ("before_flight", "clean")
+                          )
+                      if cache[r["snapshot_id"]]:
+                          rows.append(cache[r["snapshot_id"]])
+                  emit(
+                      label,
+                      "candidates",
+                      len(windows[label]),
+                      sum(1 - r["outcome"] for r in windows[label]),
+                  )
+                  report(label, rows)
+
+
+          def explain(full):
+              # Aggregate pools under the two forecasts publicly visible Jan 2 at 00:01 JST.
+              t0 = datetime.fromisoformat("2027-01-02T00:01:55+09:00")
+              prior = [
+                  r
+                  for r in prepare(full)
+                  if r["date"] < t0.date() and r["available"] and r["available"] < t0
+              ]
+              for label, a, v, g, vis, cc in (
+                  ("second", 276, 10.86, 25.1, 17, 52),
+                  ("third", 281, 10.79, 24.4, 20.2, 36),
+              ):
+                  w = {
+                      "wind_direction": a,
+                      "wind_speed": v,
+                      "wind_gusts": g,
+                      "visibility": vis,
+                      "precipitation": 0,
+                      "cloud_cover_low": cc,
+                  }
+                  result = predict(w, prior)
+                  if result:
+                      vals, pools = result
+                      emit(
+                          "jan2",
+                          label,
+                          vals,
+                          bool(pools),
+                      )
+              curve = []
+              for j in range(244, 252):
+                  r = predict(
+                      {
+                          "wind_direction": 276,
+                          "wind_speed": 10.86,
+                          "wind_gusts": j / 10,
+                          "visibility": 17,
+                          "precipitation": 0,
+                          "cloud_cover_low": 52,
+                      },
+                      prior,
+                  )
+                  if r:
+                      curve.append([j / 10, r[0]])
+              emit("jan2", "curve", curve)
+
+
+          def main():
+              # Two bounded SELECT queries, using only existing tables and a published model.
+              cfg_db = fe.settings()
+              client = fe.bigquery.Client(project=cfg_db["project"], location=cfg_db["location"])
+
+              def read(sql, cap):
+                  job = fe.bigquery.QueryJobConfig(maximum_bytes_billed=cap, use_legacy_sql=False)
+                  return [dict(r.items()) for r in client.query(sql, job_config=job).result()]
+
+              full = read(
+                  f"""
+                  SELECT date,flight_number,status,wind_direction,wind_speed,wind_gusts,
+                      outcome_state,created_at,outcome_observed_at
+                  FROM `{fe.table_path(cfg_db)}`
+                  WHERE date <= DATE '2027-01-01'
+                    AND flight_number IN ('ANA1891','ANA1893','ANA1895')
+                  """,
+                  100_000_000,
+              )
+              rows = read(
+                  f"""
+                  SELECT s.snapshot_id, s.forecast_target_date, s.flight_number, s.model,
+                      s.calculation_status,s.probability,s.factor_breakdown_json,s.weather_json,
+                      s.prediction_generated_at,s.weather_retrieved_at,s.weather_valid_at,
+                      s.provenance_status,p.published_at,p.publication_status,h.status AS outcome_status,
+                      h.outcome_state, COALESCE(h.outcome_observed_at,h.created_at) AS result_recorded_at
+                  FROM `{fe._collection_table_path(fe.PREDICTION_SNAPSHOT_TABLE, cfg_db)}` s
+                  JOIN (
+                      SELECT snapshot_id, publication_status, MIN(published_at) AS published_at
+                      FROM `{fe._collection_table_path(fe.PREDICTION_PUBLICATION_TABLE, cfg_db)}`
+                      WHERE publication_status='published'
+                      GROUP BY snapshot_id, publication_status
+                  ) p ON s.snapshot_id=p.snapshot_id
+                  JOIN `{fe.table_path(cfg_db)}` h
+                    ON h.date=s.forecast_target_date AND h.flight_number=s.flight_number
+                  WHERE s.forecast_target_date BETWEEN DATE '2026-07-01' AND DATE '2027-01-01'
+                    AND s.model='jma_seamless' AND s.calculation_status='available'
+                    AND s.flight_number IN ('ANA1891','ANA1893','ANA1895')
+                    AND s.prediction_generated_at >= TIMESTAMP_SUB(s.weather_valid_at, INTERVAL 30 HOUR)
+                    AND p.published_at < s.weather_valid_at
+                  """,
+                  3_000_000_000,
+              )
+              evaluate(rows, full)
+              explain(full)
+
+
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as exc:  # noqa: BLE001 -- keep query details and rows out of public logs.
+                  print("Aggregate replay unavailable:", type(exc).__name__)
+                  sys.exit(1)
+          PYTHON
