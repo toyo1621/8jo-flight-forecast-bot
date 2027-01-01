@@ -1,10 +1,12 @@
 import math
+from datetime import date
 from itertools import pairwise
 
 import pytest
 
 from flight_forecast.forecast_engine import predict_flight_probability
 from flight_forecast.web_app import (
+    build_daily_forecasts,
     calculate_ensemble_evaluation,
     deterministic_risk_summary,
 )
@@ -27,11 +29,15 @@ def history(wind_speed, wind_gusts):
         (9.99, 1.0, None),
         (10.0, 0.975, "突風注意小"),
         (14.99, 0.975, "突風注意小"),
-        (15.0, 0.925, "突風注意中"),
-        (19.99, 0.925, "突風注意中"),
+        (15.0, 0.9625, "突風注意中"),
+        (19.99, 0.9625, "突風注意中"),
         (20.0, 0.80, "突風注意大"),
-        (24.999, 0.80, "突風注意大"),
-        (25.0, 0.70, "突風注意特大"),
+        (23.0, 0.80, "突風注意大"),
+        (24.0, 0.775, "突風注意大"),
+        (24.999, 0.750025, "突風注意大"),
+        (25.0, 0.75, "突風注意特大"),
+        (26.0, 0.725, "突風注意特大"),
+        (27.0, 0.70, "突風注意特大"),
         (29.999, 0.70, "突風注意特大"),
         (30.0, 0.60, "突風注意特大"),
         (35.0, 0.60, "突風注意特大"),
@@ -43,7 +49,7 @@ def test_gust_risk_tiers(gust, factor, label):
     )
 
     assert result["weather_factor"] == factor
-    assert result["probability"] == min(97.0, 100.0 * factor)
+    assert result["probability"] == round(min(97.0, 100.0 * factor), 1)
     if label:
         assert label in result["warning_msg"]
         assert deterministic_risk_summary(result) == label
@@ -58,7 +64,7 @@ def test_ensembles_score_gusts_per_member_and_group_the_two_highest_tiers():
     baseline = {"wind_direction": 90, "wind_speed": 3, "wind_gusts": 28,
                 "cloud_cover_low": 20, "visibility": 15}
     result = calculate_ensemble_evaluation(members, baseline, history=history(3, 28))
-    assert result.model_probabilities == {"gfs_seamless": 70, "ecmwf_ifs025": 60}
+    assert result.model_probabilities == {"gfs_seamless": 75, "ecmwf_ifs025": 60}
     assert result.model_risks == {
         "gfs_seamless": "突風注意特大 (2/3通り)、突風注意大 (1/3通り)",
         "ecmwf_ifs025": "突風注意特大 (1/1通り)",
@@ -143,7 +149,7 @@ def test_gust_and_wind_show_both_labels_with_half_secondary_penalty():
         (45, 10, 30, {"gust": 0.60, "northeast_gust": 0.93}, 0.558),
         (150, 10, 21, {"southerly": 0.80, "gust": 0.90}, 0.72),
         (90, 10, 16, {"wind": 0.90, "gust": 0.98125}, 0.883125),
-        (45, 10, 16, {"wind": 0.90, "gust": 0.9625}, 0.86625),
+        (45, 10, 16, {"wind": 0.90, "gust": 0.98125}, 0.883125),
         (45, 10, 12, {"wind": 0.90, "gust": 0.9875}, 0.88875),
         (150, 10, 9.99, {"southerly": 0.80}, 0.80),
         (90, 3.99, 20, {"gust": 0.80}, 0.80),
@@ -197,11 +203,33 @@ def test_wind_boundaries_keep_factor_product_and_only_raise_score_on_entering_re
     for scores in results:
         assert scores == sorted(scores, reverse=True)
     # At 90° only, raising the mean from 6.5 to 8.99 narrows the gap
-    # below 7.5 for gusts of 14.99 and 15. All other transitions must hold.
+    # below 7.5 at 14.99. At 15 the isolated gust already gets relief.
     increases = [
         (gust, speed, a, b)
         for gust, scores in zip(gusts, zip(*results))
         for speed, (a, b) in zip(speeds[1:], pairwise(scores))
         if b > a
     ]
-    assert increases == ([(14.99, 8.99, 93.8, 94.4), (15, 8.99, 90.2, 93.2)] if direction == 90 else [])
+    assert increases == ([(14.99, 8.99, 93.8, 94.4)] if direction == 90 else [])
+
+
+@pytest.mark.parametrize("applied,expected", [(False, 96.2), (True, 74.0)])
+def test_typhoon_penalty_blocks_extra_relief_for_main_and_ensemble_forecasts(applied, expected):
+    timestamp = "2026-06-20T08:00"
+    weather = {"wind_direction": 90, "wind_speed": 3, "wind_gusts": 16,
+               "cloud_cover_low": 20, "visibility": 15, "precipitation": 0}
+    impact = {"risk_level": "high", "track_status": "confirmed"}
+    if applied:
+        impact.update(inputs={"windSpeedMps": 8}, factors={"wind": 20})
+    days = build_daily_forecasts(
+        {timestamp: weather},
+        ensembles_by_time={timestamp: [
+            {"_model": model, **weather} for model in ("gfs_seamless", "ecmwf_ifs025")
+        ]},
+        reference_date=date(2026, 6, 19),
+        typhoon_impacts_by_date={"2026-06-20": impact},
+        history=history(3, 16),
+    )
+    flight = days[0]["flights"][0]
+    assert flight["typhoon_adjustment_status"] == ("applied" if applied else "warning_only")
+    assert flight["jma_probability"] == flight["gfs_probability"] == flight["ecmwf_probability"] == expected
