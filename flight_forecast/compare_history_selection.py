@@ -29,9 +29,11 @@ def main():
         weather = inputs.get("weather", inputs)
         kwargs = {key: weather.get(key) for key in (
             "wind_direction", "wind_speed", "wind_gusts", "visibility", "cloud_cover_low", "precipitation")}
-        result = predict_flight_probability(**kwargs, flight_number=number, history=history)
-        similar = find_similar_flights(number, weather, history=history)
         typhoon = float(snapshot["typhoon_factor"]) if snapshot.get("typhoon_factor") is not None else 1.0
+        result = predict_flight_probability(
+            **kwargs, flight_number=number, history=history, typhoon_penalty=typhoon < 1
+        )
+        similar = find_similar_flights(number, weather, history=history)
         score = result["probability"]
         def jst(value):
             return datetime.fromisoformat(value).replace(tzinfo=timezone.utc).astimezone(timezone(timedelta(hours=9))).isoformat()

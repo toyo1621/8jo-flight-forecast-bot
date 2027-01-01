@@ -55,7 +55,7 @@ def _check_engine(weather):
 
 @pytest.mark.parametrize("direction,speed,gust,raw", [
     (90, 3.99, 10, 0.975), (90, 4, 10, 0.9875),
-    (90, 7.5, 15, 0.925), (90, 7.51, 15, 0.9625),
+    (90, 7.5, 15, 0.9625), (90, 7.51, 15, 0.9625),
     (90, 10, 10, 0.9875), (90, 10.01, 10, 0.975),
     (69.6, 13, 19.99, 0.9625), (249.6, 13, 19.99, 0.9625), (249.6, 13, 20, 0.80),
     (339.6, 5, 10, 0.975), (340, 5, 10, 0.9875), (340, 5, 11, 0.975),
@@ -70,6 +70,33 @@ def test_gust_relief_uses_unrounded_inputs_before_wind_combination(direction, sp
     _check_engine(weather)
 
 
+@pytest.mark.parametrize("changes,expected", [
+    ({"wind_direction": 107.6}, 0.9625),  # estimated crosswind 9.85 m/s
+    ({"wind_direction": 108.6}, 0.925),   # estimated crosswind 10.07 m/s
+    ({"wind_direction": 220}, 0.925),
+    ({"visibility": 4.99}, 0.925),
+    ({"precipitation": 1.5}, 0.925),
+    ({"cloud_cover_low": 81}, 0.925),
+    ({"wind_speed": 9, "precipitation": 1.5}, 0.9625),  # existing relief
+    ({"wind_speed": 9}, 0.9625),  # both rules, applied once
+    ({"wind_gusts": 24.5}, 0.7625),
+    ({"wind_gusts": 25.5}, 0.7375),
+])
+def test_additional_gust_relief_is_limited_to_isolated_low_crosswind(changes, expected):
+    weather = dict(WEATHER, wind_direction=90, wind_speed=6, wind_gusts=16) | changes
+    factors, groups = risk._terms(weather)
+    assert factors["gust"] == expected
+    assert ("gust_relief" in groups) == (expected == 0.9625)
+    _check_engine(weather)
+
+
+def test_replay_excludes_the_extra_relief_while_typhoon_multiplier_is_applied():
+    weather = dict(WEATHER, wind_direction=90, wind_speed=3, wind_gusts=16)
+    detail = {"typhoon_adjustment_status": "applied", "typhoon_factor": 0.8, "base_probability": 100}
+    replay = risk._replay(_row(weather_json=weather, target_date=DAY, outcome=1, factor_breakdown_json=detail))
+    assert replay["scores"]["current"] == 74.0
+
+
 @pytest.mark.parametrize("key", ["wind_direction", "wind_speed", "wind_gusts"])
 def test_incomplete_history_does_not_qualify_for_gust_relief(key):
     weather = dict(WEATHER, wind_direction=90, wind_speed=8, wind_gusts=15)
@@ -79,7 +106,7 @@ def test_incomplete_history_does_not_qualify_for_gust_relief(key):
     assert factors.get("gust") == (None if key == "wind_gusts" else 0.925)
 
 
-@pytest.mark.parametrize("gust,score", [(20, 76), (25, 66.5), (30, 57)])
+@pytest.mark.parametrize("gust,score", [(20, 76), (25, 71.2), (30, 57)])
 def test_mild_risk_trials_leave_all_severe_gusts_unchanged(gust, score):
     weather = dict(WEATHER, wind_direction=288, wind_speed=12, wind_gusts=gust)
     replay = risk._replay(_row(weather_json=weather, target_date=DAY, outcome=1))

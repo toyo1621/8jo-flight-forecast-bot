@@ -47,7 +47,7 @@ BANDS = {
 }
 
 
-def _terms(weather):
+def _terms(weather, *, typhoon_penalty=False):
     """Return raw multipliers and overlapping exposure groups."""
     factors, groups = {}, set()
     for name, (field, bands) in BANDS.items():
@@ -70,11 +70,6 @@ def _terms(weather):
     direction = weather.get("wind_direction")
     speed = weather.get("wind_speed")
     gust = weather.get("wind_gusts")
-    if "gust" in factors and valid_wind(weather):
-        adjusted = cfg.adjusted_gust_factor(factors["gust"], direction, speed, gust)
-        if adjusted != factors["gust"]:
-            groups.add("gust_relief")
-            factors["gust"] = adjusted
     level = cfg.directional_wind_level(speed) if valid_number(speed) else None
     if valid_number(direction, 360):
         if valid_number(gust) and cfg.is_northeast_gust(direction, gust):
@@ -91,6 +86,16 @@ def _terms(weather):
             else:
                 factors["southerly"] = cfg.SOUTHERLY_MULTIPLIERS[level]
             groups.add(f"southerly_{level + 1}")
+    if "gust" in factors:
+        factors["gust"] = cfg.gust_factor(factors["gust"], gust)
+        if valid_wind(weather):
+            adjusted = cfg.adjusted_gust_factor(
+                factors["gust"], direction, speed, gust,
+                other_risk=typhoon_penalty or bool(factors.keys() - {"gust", "wind"}),
+            )
+            if adjusted != factors["gust"]:
+                groups.add("gust_relief")
+                factors["gust"] = adjusted
     groups.update(factors)
     if len(set(WET).intersection(factors)) >= 2:
         groups.add("wet_overlap")
@@ -127,7 +132,7 @@ def _replay(row):
     storm = detail.get("typhoon_factor") if detail.get("typhoon_adjustment_status") == "applied" else 1
     if not valid_number(storm, 1):
         return None
-    terms, groups = _terms(weather)
+    terms, groups = _terms(weather, typhoon_penalty=storm < 1)
 
     def score(factors, strongest_wet=False):
         value = base * round(_multiplier(factors, strongest_wet), 6) * storm

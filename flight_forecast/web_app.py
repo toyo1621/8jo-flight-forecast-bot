@@ -1,6 +1,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import requests
@@ -212,17 +213,13 @@ def _prediction_weather(weather):
 
 
 def calculate_ensemble_evaluation(
-    ensemble_members, baseline_weather=None, flight_number=None, history=None
+    ensemble_members, baseline_weather=None, flight_number=None, history=None, *, typhoon_penalty=False
 ):
     return evaluate_ensemble_members(
         ensemble_members,
         baseline_weather=baseline_weather,
         flight_number=flight_number,
-        predictor=(
-            lambda **weather: predict_flight_probability(**weather, history=history)
-            if history is not None
-            else predict_flight_probability(**weather)
-        ),
+        predictor=partial(predict_flight_probability, history=history, typhoon_penalty=typhoon_penalty),
         prediction_fields=PREDICTION_WEATHER_FIELDS,
     )
 
@@ -333,6 +330,14 @@ def _typhoon_factor(impact):
     return TYPHOON_IMPACT_MULTIPLIERS.get(typhoon_risk_level(impact), 1.0)
 
 
+def _applies_typhoon_penalty(impact):
+    return (
+        TYPHOON_NUMERIC_ADJUSTMENT_ENABLED
+        and _typhoon_factor(impact) != 1.0
+        and has_factor_breakdown(impact)
+    )
+
+
 def _factor_ablation(result, impact):
     probability = result.get("probability")
     if probability is None:
@@ -366,7 +371,7 @@ def _with_typhoon_impact(result, impact):
     if warning is None:
         result["typhoon_adjustment_status"] = "not_applicable"
         return result
-    if multiplier == 1.0 or not TYPHOON_NUMERIC_ADJUSTMENT_ENABLED or not has_factor_breakdown(impact):
+    if not _applies_typhoon_penalty(impact):
         result["typhoon_factor"] = None
         result["typhoon_adjustment_status"] = "warning_only"
         if typhoon_track_status(impact) != "no_active_typhoon":
@@ -378,15 +383,9 @@ def _with_typhoon_impact(result, impact):
 
 
 def _with_typhoon_probability_adjustment(probability, impact):
-    multiplier = _typhoon_factor(impact)
-    if (
-        probability is None
-        or multiplier == 1.0
-        or not TYPHOON_NUMERIC_ADJUSTMENT_ENABLED
-        or not has_factor_breakdown(impact)
-    ):
+    if probability is None or not _applies_typhoon_penalty(impact):
         return probability
-    return round(probability * multiplier, 1)
+    return round(probability * _typhoon_factor(impact), 1)
 
 
 def _with_typhoon_risk_summary(summary, impact):
@@ -605,6 +604,7 @@ def build_daily_forecasts(
     for date_string in dates:
         date = datetime.strptime(date_string, "%Y-%m-%d").replace(tzinfo=JST)
         typhoon_impact = typhoon_impacts_by_date.get(date_string)
+        typhoon_penalty = _applies_typhoon_penalty(typhoon_impact)
         day_announcement = service_announcement(date_string)
         flights = []
         for spec in flights_on(date.date()):
@@ -653,12 +653,14 @@ def build_daily_forecasts(
                 **_prediction_weather(weather),
                 flight_number=flight["number"],
                 history=history,
+                typhoon_penalty=typhoon_penalty,
             )
             ensemble_evaluation = calculate_ensemble_evaluation(
                 ensembles_by_time.get(timestamp, []),
                 weather,
                 flight_number=flight["number"],
                 history=history,
+                typhoon_penalty=typhoon_penalty,
             )
             confidence = ensemble_evaluation.confidence
             result = _with_typhoon_impact(result, typhoon_impact)

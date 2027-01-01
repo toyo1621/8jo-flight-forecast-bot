@@ -12,7 +12,7 @@ FORECAST_DAYS = 11
 MAIN_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ENSEMBLE_FORECAST_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 JMA_MODEL_NAME = "jma_seamless"
-FORECAST_CONFIG_VERSION = "2027-01-01-gust-tiers"
+FORECAST_CONFIG_VERSION = "2027-01-02-gust-crosswind"
 
 FLIGHTS = (
     {"number": "ANA1891", "time": "08:30", "forecast_hour": 8},
@@ -75,7 +75,8 @@ MODERATE_GUST_RISK_MS = 15.0
 MODERATE_GUST_PROBABILITY_MULTIPLIER = 0.925
 SEVERE_GUST_RISK_MS = 20.0
 SEVERE_GUST_PROBABILITY_MULTIPLIER = 0.8
-# Inclusive lower bound (m/s), multiplier and warning level, in ascending order.
+# Inclusive lower bound (m/s), nominal multiplier and warning level.
+# The warning stays discrete when gust_factor interpolates the multiplier.
 GUST_TIERS = (
     (GUST_RISK_MS, GUST_PROBABILITY_MULTIPLIER, "小"),
     (MODERATE_GUST_RISK_MS, MODERATE_GUST_PROBABILITY_MULTIPLIER, "中"),
@@ -153,20 +154,30 @@ def is_northeast_gust(wind_direction, wind_gusts):
     return is_northeast_direction(wind_direction) and wind_gusts >= SEVERE_GUST_RISK_MS
 
 
-def adjusted_gust_factor(factor, direction, speed, gust):
-    """Apply relief to a validated forecast before combining wind penalties."""
-    if not (
-        speed >= WIND_RISK_MS
-        and GUST_RISK_MS <= gust < SEVERE_GUST_RISK_MS
-        and 0 <= gust - speed < GUST_RELIEF_GAP_LIMIT_MS
-    ):
-        return factor
-    if is_northeast_direction(direction) or SOUTHERLY_WIND_MIN_DEGREES <= direction <= SOUTHERLY_WIND_MAX_DEGREES:
+def gust_factor(factor, gust):
+    """Interpolate the 25 m/s step independently of the warning label."""
+    if 23.0 <= gust < 27.0:
+        return round(SEVERE_GUST_PROBABILITY_MULTIPLIER - 0.025 * (gust - 23.0), 6)
+    return factor
+
+
+def adjusted_gust_factor(factor, direction, speed, gust, *, other_risk):
+    """Apply either relief once, before combining the wind penalties."""
+    if not GUST_RISK_MS <= gust < SEVERE_GUST_RISK_MS:
         return factor
 
     # Gust direction is unavailable. Use the forecast wind bearing as a proxy.
     crosswind = gust * abs(math.sin(math.radians(direction - HACHIJO_RUNWAY_TRUE_HEADING)))
-    if crosswind < GUST_RELIEF_CROSSWIND_LIMIT_MS:
+    if crosswind >= GUST_RELIEF_CROSSWIND_LIMIT_MS:
+        return factor
+    narrow_gap = (
+        speed >= WIND_RISK_MS
+        and 0 <= gust - speed < GUST_RELIEF_GAP_LIMIT_MS
+        and not is_northeast_direction(direction)
+        and not SOUTHERLY_WIND_MIN_DEGREES <= direction <= SOUTHERLY_WIND_MAX_DEGREES
+    )
+    isolated_moderate = gust >= MODERATE_GUST_RISK_MS and not other_risk
+    if narrow_gap or isolated_moderate:
         return round(1 - (1 - factor) * 0.5, 6)
     return factor
 

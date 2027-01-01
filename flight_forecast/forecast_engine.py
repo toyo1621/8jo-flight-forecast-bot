@@ -37,6 +37,7 @@ from flight_forecast.app_config import (
     WIND_RISK_MS,
     adjusted_gust_factor,
     directional_wind_level,
+    gust_factor,
     is_northeast_gust,
     southerly_visibility_overlap,
 )
@@ -137,6 +138,8 @@ def predict_flight_probability(
     precipitation=None,
     flight_number=None,
     history=None,
+    *,
+    typhoon_penalty=False,
 ):
     """
     入力された気象条件から、八丈島便の運航確率を予測する。
@@ -252,7 +255,11 @@ def predict_flight_probability(
     is_windy = False
     if wind_gusts is not None and wind_gusts >= GUST_RISK_MS:
         _, factor, label = next(tier for tier in reversed(GUST_TIERS) if wind_gusts >= tier[0])
-        wind_factors["gust"] = adjusted_gust_factor(factor, wind_direction, wind_speed, wind_gusts)
+        # At this point the other factors are wet weather and directional wind.
+        wind_factors["gust"] = adjusted_gust_factor(
+            gust_factor(factor, wind_gusts), wind_direction, wind_speed, wind_gusts,
+            other_risk=typhoon_penalty or bool(wind_factors or weather_factors),
+        )
         is_windy = True
         warnings.append(f"突風注意{label} (予報突風: {wind_gusts} m/s)")
     if wind_speed is not None and wind_speed >= WIND_RISK_MS:
