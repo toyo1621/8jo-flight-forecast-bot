@@ -1,14 +1,22 @@
 """Offline comparison: exported BigQuery JSON only, no writes to production."""
 import argparse
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
+from flight_forecast.app_config import JST
 from flight_forecast.forecast_engine import (
     find_similar_flights,
     predict_flight_probability,
 )
 from flight_forecast.history_selection import valid_wind
+
+
+def jst(value):
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(JST)
 
 
 def main():
@@ -30,15 +38,15 @@ def main():
         kwargs = {key: weather.get(key) for key in (
             "wind_direction", "wind_speed", "wind_gusts", "visibility", "cloud_cover_low", "precipitation")}
         typhoon = float(snapshot["typhoon_factor"]) if snapshot.get("typhoon_factor") is not None else 1.0
+        target, generated = jst(snapshot["weather_valid_at"]), jst(snapshot["prediction_generated_at"])
         result = predict_flight_probability(
-            **kwargs, flight_number=number, history=history, typhoon_penalty=typhoon < 1
+            **kwargs, flight_number=number, history=history, typhoon_penalty=typhoon < 1,
+            days_out=(target.date() - generated.date()).days,
         )
         similar = find_similar_flights(number, weather, history=history)
         score = result["probability"]
-        def jst(value):
-            return datetime.fromisoformat(value).replace(tzinfo=timezone.utc).astimezone(timezone(timedelta(hours=9))).isoformat()
-        print(json.dumps({"flight": number, "target_jst": jst(snapshot["weather_valid_at"]),
-            "generated_jst": jst(snapshot["prediction_generated_at"]), "weather": kwargs,
+        print(json.dumps({"flight": number, "target_jst": target.isoformat(),
+            "generated_jst": generated.isoformat(), "weather": kwargs,
             "published_score": snapshot["probability"], "new_score": round(score * typhoon, 1) if score is not None else None,
             "base": result["base_probability"], "count": result["data_count"],
             "status": result["calculation_status"], "factors": result["weather_factors"],

@@ -18,7 +18,6 @@ from flight_forecast.app_config import (
     OVERLAP_SOUTHERLY_MULTIPLIERS,
     PRECIPITATION_PROBABILITY_MULTIPLIER,
     PRECIPITATION_RISK_MM,
-    SECONDARY_WIND_PENALTY_WEIGHT,
     SEVERE_LOW_CLOUD_PROBABILITY_MULTIPLIER,
     SEVERE_LOW_CLOUD_RISK_PERCENT,
     SEVERE_PRECIPITATION_PROBABILITY_MULTIPLIER,
@@ -48,6 +47,7 @@ from flight_forecast.history_selection import (
     select_history_with_metadata,
     valid_wind,
 )
+from flight_forecast.wind_factors import combine_wind_factors, gust_transition
 
 
 def load_history():
@@ -140,6 +140,7 @@ def predict_flight_probability(
     history=None,
     *,
     typhoon_penalty=False,
+    days_out=None,
 ):
     """
     入力された気象条件から、八丈島便の運航確率を予測する。
@@ -151,6 +152,7 @@ def predict_flight_probability(
         cloud_cover_low (float): 低層雲量 (%)
         visibility (float): 視程 (km)
         precipitation (float): 降水量 (mm/h)
+        days_out (int): 日本時間での搭乗日までの日数。未指定なら直近の便に限った補正はしない。
         
     Returns:
         dict: 予測結果。履歴不足時は`probability`を`None`にする。
@@ -253,12 +255,15 @@ def predict_flight_probability(
         
     # 3. 台風・強風による補正
     is_windy = False
+    transition = None
     if wind_gusts is not None and wind_gusts >= GUST_RISK_MS:
         _, factor, label = next(tier for tier in reversed(GUST_TIERS) if wind_gusts >= tier[0])
         # At this point the other factors are wet weather and directional wind.
+        other_risk = typhoon_penalty or bool(wind_factors or weather_factors)
+        transition = gust_transition(wind_direction, wind_speed, wind_gusts, days_out, other_risk=other_risk)
         wind_factors["gust"] = adjusted_gust_factor(
             gust_factor(factor, wind_gusts), wind_direction, wind_speed, wind_gusts,
-            other_risk=typhoon_penalty or bool(wind_factors or weather_factors),
+            other_risk=other_risk,
         )
         is_windy = True
         warnings.append(f"突風注意{label} (予報突風: {wind_gusts} m/s)")
@@ -279,25 +284,18 @@ def predict_flight_probability(
     if is_windy:
         alert_required = True
 
-    # Directional and general wind use the same mean speed. Apply only the stronger penalty.
-    mean_wind_factors = {key: value for key, value in wind_factors.items() if key != "gust"}
-    combined_wind_factors = {}
-    if mean_wind_factors:
-        key = min(mean_wind_factors, key=mean_wind_factors.get)
-        combined_wind_factors[key] = mean_wind_factors[key]
-    if "gust" in wind_factors:
-        combined_wind_factors["gust"] = wind_factors["gust"]
+    effective, combined = combine_wind_factors(wind_factors, transition)
+    weather_factors.update(effective)
+    if transition is not None:
+        # Match the validated interpolation before rounding the score.
+        prob = base_prob * weather_factor * combined
+        weather_factor *= combined
+    else:
+        # Preserve the original multiplication order at rounding boundaries.
+        for factor in effective.values():
+            prob *= factor
+            weather_factor *= factor
 
-    for index, (key, factor) in enumerate(
-        sorted(combined_wind_factors.items(), key=lambda item: item[1])
-    ):
-        # Wind risks are related, so soften each secondary reduction.
-        if index:
-            factor = round(1.0 - (1.0 - factor) * SECONDARY_WIND_PENALTY_WEIGHT, 6)
-        prob *= factor
-        weather_factor *= factor
-        weather_factors[key] = factor
-        
     # 4. 上限キャップと下限の設定
     final_prob = min(prob, MAX_PROBABILITY)
     final_prob = max(final_prob, 0.0)

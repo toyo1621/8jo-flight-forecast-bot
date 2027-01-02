@@ -287,3 +287,12 @@ def test_trial_reports_previous_to_current_threshold_changes():
     assert scores["previous"]["mean_score"] == scores["visibility_2_to_5"]["mean_score"] == 72.9
     assert scores["current"]["mean_score"] == scores["southerly_small_medium"]["mean_score"] == 77
     assert "0 → 1" in "\n".join(risk.trial_markdown(risk_report))
+
+
+def test_transition_in_three_day_replay_uses_jst_generation_date():
+    weather = dict(WEATHER, wind_direction=150, wind_speed=10, wind_gusts=20.5)
+    row = _row(weather_json=weather, weather_retrieved_at="2026-12-12T15:00:00Z",
+               prediction_generated_at="2026-12-12T15:05:00Z", published_at="2026-12-12T15:06:00Z")
+    window = _review([row])["windows"]["three_days_before"]
+    assert window["groups"]["gust_transition"]["flights"] == 1
+    assert window["scenarios"]["current"]["mean_score"] == round(100 * 0.7325, 1)

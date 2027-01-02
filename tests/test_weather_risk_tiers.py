@@ -233,3 +233,61 @@ def test_typhoon_penalty_blocks_extra_relief_for_main_and_ensemble_forecasts(app
     flight = days[0]["flights"][0]
     assert flight["typhoon_adjustment_status"] == ("applied" if applied else "warning_only")
     assert flight["jma_probability"] == flight["gfs_probability"] == flight["ecmwf_probability"] == expected
+
+
+@pytest.mark.parametrize("direction,gust,days_out,factor", [
+    (150, 19.99, 0, 0.77),
+    (150, 20, 0, 0.745),
+    (150, 20.5, 3, 0.7325),
+    (150, 20.99, 1, 0.72025),
+    (150, 21, 2, 0.72),
+    (150, 20, 4, 0.72),
+    (150, 20, 10, 0.72),
+    (150, 20, -1, 0.72),
+    (29.99, 20, 3, 0.813125),
+    (30, 20, 3, 0.744),
+    (60, 20, 0, 0.744),
+    (60.01, 20, 0, 0.8215625),
+])
+def test_short_range_transition_uses_combined_wind_only(direction, gust, days_out, factor):
+    weather = {"wind_direction": direction, "wind_speed": 10, "wind_gusts": gust, "visibility": 15, "cloud_cover_low": 20}
+    rows = [dict(weather, status="運航")] * 5 + [dict(weather, wind_gusts=18, status="欠航")]
+    baseline = predict_flight_probability(**weather, history=rows)
+    result = predict_flight_probability(**weather, history=rows, days_out=days_out)
+    assert result["weather_factor"] == pytest.approx(factor, abs=1e-6)
+    assert math.prod(result["weather_factors"].values()) == pytest.approx(factor, abs=1e-6)
+    for key in ("warning_msg", "base_probability", "history_fingerprint", "history_selection"):
+        assert result[key] == baseline[key]
+    if gust >= 20:
+        assert "突風注意大" in result["warning_msg"]
+
+
+@pytest.mark.parametrize("typhoon,rain,expected", [
+    (False, 0, 0.88125),  # isolated gust just below 20 qualifies for crosswind relief
+    (True, 0, 0.8625),
+    (False, 2, 0.77625),
+])
+def test_transition_preserves_other_weather_penalties(typhoon, rain, expected):
+    result = predict_flight_probability(
+        90, 3, 20, 20, 15, precipitation=rain, history=history(3, 20), days_out=0, typhoon_penalty=typhoon
+    )
+    assert result["weather_factor"] == expected
+
+
+def test_short_range_transition_uses_each_models_direction_and_jst_calendar_day():
+    weather = {"wind_direction": 90, "wind_speed": 3, "wind_gusts": 20, "visibility": 15, "cloud_cover_low": 20}
+    timestamps = ("2026-06-22T08:00", "2026-06-23T08:00")
+    rows = history(3, 20) + [dict(row, wind_direction=45) for row in history(3, 20)]
+    days = build_daily_forecasts(
+        {stamp: weather for stamp in timestamps},
+        ensembles_by_time={stamp: [
+            {"_model": "gfs_seamless", **weather, "wind_direction": 45},
+            {"_model": "ecmwf_ifs025", **weather, "wind_gusts": 20.5},
+        ] for stamp in timestamps},
+        reference_date=date(2026, 6, 19), history=rows,
+    )
+    near, far = (day["flights"][0] for day in days)
+    assert near["jma_probability"] == 88.1
+    assert near["gfs_probability"] == 80
+    assert near["ecmwf_probability"] == 84.1
+    assert far["jma_probability"] == far["gfs_probability"] == far["ecmwf_probability"] == 80

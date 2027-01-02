@@ -213,13 +213,15 @@ def _prediction_weather(weather):
 
 
 def calculate_ensemble_evaluation(
-    ensemble_members, baseline_weather=None, flight_number=None, history=None, *, typhoon_penalty=False
+    ensemble_members, baseline_weather=None, flight_number=None, history=None, *, typhoon_penalty=False, days_out=None
 ):
     return evaluate_ensemble_members(
         ensemble_members,
         baseline_weather=baseline_weather,
         flight_number=flight_number,
-        predictor=partial(predict_flight_probability, history=history, typhoon_penalty=typhoon_penalty),
+        predictor=partial(
+            predict_flight_probability, history=history, typhoon_penalty=typhoon_penalty, days_out=days_out
+        ),
         prediction_fields=PREDICTION_WEATHER_FIELDS,
     )
 
@@ -603,6 +605,7 @@ def build_daily_forecasts(
     days = []
     for date_string in dates:
         date = datetime.strptime(date_string, "%Y-%m-%d").replace(tzinfo=JST)
+        days_out = (date.date() - reference_date).days
         typhoon_impact = typhoon_impacts_by_date.get(date_string)
         typhoon_penalty = _applies_typhoon_penalty(typhoon_impact)
         day_announcement = service_announcement(date_string)
@@ -654,6 +657,7 @@ def build_daily_forecasts(
                 flight_number=flight["number"],
                 history=history,
                 typhoon_penalty=typhoon_penalty,
+                days_out=days_out,
             )
             ensemble_evaluation = calculate_ensemble_evaluation(
                 ensembles_by_time.get(timestamp, []),
@@ -661,10 +665,10 @@ def build_daily_forecasts(
                 flight_number=flight["number"],
                 history=history,
                 typhoon_penalty=typhoon_penalty,
+                days_out=days_out,
             )
             confidence = ensemble_evaluation.confidence
             result = _with_typhoon_impact(result, typhoon_impact)
-            days_out = (date.date() - reference_date).days
             result = {**result, "probability": bounded_score(result.get("probability"), days_out)}
             model_probabilities = ensemble_evaluation.model_probabilities
             model_probabilities = {
