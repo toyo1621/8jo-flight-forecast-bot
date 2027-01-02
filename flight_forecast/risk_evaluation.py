@@ -13,6 +13,7 @@ from flight_forecast.flight_metadata import (
     normalize_status,
 )
 from flight_forecast.history_selection import valid_number, valid_wind
+from flight_forecast.wind_factors import combine_wind_factors, gust_transition
 
 DIRECTIONAL = ("southerly", "northeast_gust")
 WET = ("visibility", "low_cloud", "precipitation")
@@ -102,13 +103,14 @@ def _terms(weather, *, typhoon_penalty=False):
     return factors, groups
 
 
-def _multiplier(terms, strongest_wet=False):
-    mean_wind = min(terms.get(name, 1.0) for name in (*DIRECTIONAL, "wind"))
-    primary, secondary = sorted((mean_wind, terms.get("gust", 1.0)))
-    secondary = round(1 - (1 - secondary) * cfg.SECONDARY_WIND_PENALTY_WEIGHT, 6)
-    # Match forecast_engine's multiplication order at six-decimal rounding ties.
+def _multiplier(terms, strongest_wet=False, *, transition=None):
     wet = [terms.get(name, 1.0) for name in ("visibility", "precipitation", "low_cloud")]
-    return (min(wet) if strongest_wet else math.prod(wet)) * primary * secondary
+    factor = min(wet) if strongest_wet else math.prod(wet)
+    effective, combined = combine_wind_factors(terms, transition)
+    if transition is not None:
+        return factor * combined
+    # Match forecast_engine's multiplication order at six-decimal rounding ties.
+    return math.prod(effective.values(), start=factor)
 
 
 def _object(value):
@@ -120,7 +122,7 @@ def _object(value):
     return value if isinstance(value, dict) else {}
 
 
-def _replay(row):
+def _replay(row, *, days_out=None):
     payload = _object(row.get("weather_json"))
     weather = _object(payload.get("weather", payload))
     if not valid_wind(weather):
@@ -133,9 +135,15 @@ def _replay(row):
     if not valid_number(storm, 1):
         return None
     terms, groups = _terms(weather, typhoon_penalty=storm < 1)
+    transition = gust_transition(
+        weather["wind_direction"], weather["wind_speed"], weather["wind_gusts"], days_out,
+        other_risk=storm < 1 or bool(terms.keys() - {"gust", "wind"}),
+    )
+    if transition is not None:
+        groups.add("gust_transition")
 
     def score(factors, strongest_wet=False):
-        value = base * round(_multiplier(factors, strongest_wet), 6) * storm
+        value = base * round(_multiplier(factors, strongest_wet, transition=transition), 6) * storm
         return round(min(cfg.MAX_PROBABILITY, value), 1)
 
     scores = {
@@ -289,7 +297,12 @@ def _trial_summary(rows):
 def _window_summary(candidates, end):
     # Select before replay validation. Never backfill a missing input with
     # a different forecast or with weather recorded at collection time.
-    rows = [result for r in candidates if (result := _replay(r)) is not None]
+    rows = []
+    for row in candidates:
+        generated = row["prediction_generated_at"].astimezone(cfg.JST).date()
+        result = _replay(row, days_out=(row["target_date"] - generated).days)
+        if result is not None:
+            rows.append(result)
     recent_start = end - timedelta(days=29)
     groups = {}
     for name, items in _grouped(rows).items():
