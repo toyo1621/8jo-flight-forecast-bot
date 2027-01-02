@@ -1,0 +1,494 @@
+name: One-time flight gust direction comparison
+
+on:
+  push:
+    branches: ['verify/flight-gust-direction-20270102']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  evaluate:
+    if: github.repository == 'toyo1621/8jo-flight-forecast-bot' && github.event.before == 'b4a9e322f0b12f63ab13c381945b7a49c3aac98b' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          ref: "b4a9e322f0b12f63ab13c381945b7a49c3aac98b"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned dependencies
+        run: python -m pip install --quiet -r requirements.txt -c requirements.lock
+      - name: Authenticate via the existing evaluation identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Compare direction exclusions for gust relief (aggregate metrics only)
+        run: |
+          python - <<'PYTHON'
+          """One-time, read-only paired replay for comparing direction guards at 20-21 m/s. Counts and aggregate metrics only."""
+
+          import json
+          import math
+          import random
+          import sys
+          from collections import Counter, defaultdict
+          from datetime import date, datetime
+          from unittest.mock import patch
+
+          from flight_forecast import (
+              app_config as cfg,
+          )
+          from flight_forecast import (
+              forecast_evaluation as fe,
+          )
+          from flight_forecast import (
+              risk_evaluation as risk,
+          )
+          from flight_forecast.flight_metadata import (
+              OPERATED_STATUSES,
+              VALID_STORED_STATUSES,
+              normalize_status,
+          )
+          from flight_forecast.forecast_engine import predict_flight_probability
+          from flight_forecast.history_selection import (
+              history_wind_distance,
+              select_history_with_metadata,
+              valid_number,
+              valid_wind,
+          )
+          from flight_forecast.score_limits import bounded_score
+
+          START, CUT = date(2026, 7, 1), date(2026, 12, 1)
+          FLIGHTS = {f["number"] for f in cfg.FLIGHTS}
+          FIELDS = (
+              "wind_direction",
+              "wind_speed",
+              "wind_gusts",
+              "visibility",
+              "precipitation",
+              "cloud_cover_low",
+          )
+          PRE = {("2026-09-20", f) for f in FLIGHTS} | {("2026-09-21", f) for f in FLIGHTS}
+          EARLY = {
+              "2026-10-06": ("35", "09:00"),
+              "2026-12-17": ("3", "11:14"),
+              "2026-12-20": ("5", "07:23"),
+              "2026-12-25": ("35", "08:11"),
+          }
+
+
+          # Keys use the last digit of the flight number, not the daily sequence.
+          def emit(*data):
+              print(
+                  "DIR20 " + json.dumps(data, allow_nan=False, separators=(",", ":")), flush=True
+              )
+
+
+          def before_notice(r):
+              day, f = r["target_date"].isoformat(), r["flight_number"]
+              if (day, f) in PRE:
+                  return False
+              digits, t = EARLY.get(day, ("", "00:00"))
+              return f[-1] not in digits or r["published_at"] < datetime.fromisoformat(
+                  day + "T" + t
+              ).replace(tzinfo=cfg.JST)
+
+
+          def prepare(rows):
+              count = Counter((r["date"], r["flight_number"]) for r in rows)
+              history = []
+              for r in rows:
+                  key = (r["date"], r["flight_number"])
+                  if count[key] != 1 or r["flight_number"] not in FLIGHTS or not valid_wind(r):
+                      continue
+                  status = normalize_status(r["status"])
+                  if status not in VALID_STORED_STATUSES or r.get("outcome_state") not in (
+                      None,
+                      "confirmed",
+                  ):
+                      continue
+                  stamps = [
+                      fe._parse_timestamp(r.get(k)) for k in ("outcome_observed_at", "created_at")
+                  ]
+                  history.append(
+                      dict(
+                          r, status=status, available=max((v for v in stamps if v), default=None)
+                      )
+                  )
+              return history
+
+
+          def bases(w, prior, flight):
+              hist, mode = select_history_with_metadata(prior, flight, w)
+              if len(hist) < mode["minimum"]:
+                  return None
+              weight = mode.get("gust_distance_weight")
+              ws = (
+                  [1 / (1 + history_wind_distance(r, gust_weight=weight)) for r in hist]
+                  if weight is not None
+                  else [1] * len(hist)
+              )
+              return (
+                  sum(wt for wt, r in zip(ws, hist) if r["status"] in OPERATED_STATUSES)
+                  / sum(ws)
+                  * 100
+              )
+
+
+          ARMS = ("current", "half", "except_ne", "except_both")
+          WIND_KEYS = ("wind", "gust", "southerly", "northeast_gust")
+          PREVIOUS = date(2027, 1, 1)
+          END = date(2027, 1, 2)
+
+
+          def sector(angle):
+              if cfg.is_northeast_direction(angle):
+                  return "NE"
+              if cfg.SOUTHERLY_WIND_MIN_DEGREES <= angle <= cfg.SOUTHERLY_WIND_MAX_DEGREES:
+                  return "S"
+              return "other"
+
+
+          def compare(w, prior, storm, lead, flight):
+              ref = predict_flight_probability(
+                  **{k: w.get(k) for k in FIELDS},
+                  flight_number=flight,
+                  history=prior,
+                  typhoon_penalty=storm < 1,
+              )
+              if ref["probability"] is None:
+                  return None
+              raw = (
+                  ref["probability"]
+                  if storm == 1
+                  else round(ref["base_probability"] * ref["weather_factor"] * storm, 1)
+              )
+              baseline = bounded_score(raw, lead)
+              g = w["wind_gusts"]
+              vals = dict.fromkeys(ARMS, baseline)
+              if not 20 <= g < 21:
+                  return vals
+              # Keep actual wind inputs and the full mean-speed weight for the history search.
+              base = bases(w, prior, flight)
+              assert round(base, 1) == ref["base_probability"]
+
+              def wind(gust):
+                  factors = risk._terms(dict(w, wind_gusts=gust), typhoon_penalty=storm < 1)[0]
+                  return risk._multiplier({k: v for k, v in factors.items() if k in WIND_KEYS})
+
+              left = wind(math.nextafter(20.0, 0.0))
+              right = wind(20.0)
+              original = ref["weather_factors"]
+              assert (
+                  abs(right - math.prod(v for k, v in original.items() if k in WIND_KEYS))
+                  < 1.0e-8
+              )
+              wet = math.prod(v for k, v in original.items() if k not in WIND_KEYS)
+              # Exactly the upper half of the earlier 19-21 ramp. No change below 20.
+              softened = left + (right - left) * (g - 19.0) / 2.0
+              if storm != 1:
+                  value = round(base, 1) * round(wet * softened, 6) * storm
+              else:
+                  value = base * wet * softened
+              half = bounded_score(round(value, 1), lead)
+              assert half >= baseline
+              vals["half"] = half
+              zone = sector(w["wind_direction"])
+              if zone != "NE":
+                  vals["except_ne"] = half
+              if zone == "other":
+                  vals["except_both"] = half
+              return vals
+
+
+          def loss(r, k):
+              return (r["s"][k] / 100 - r["y"]) ** 2
+
+
+          def avg(v):
+              return sum(v) / len(v) if v else 0.0
+
+
+          def uncertainty(by_flight, key, ref):
+              # Each flight contributes one mean loss; group by ISO week to resample weather episodes.
+              by_week = defaultdict(list)
+              for (d, _), block in by_flight.items():
+                  by_week[d.isocalendar()[:2]].append(
+                      avg([loss(r, key) - loss(r, ref) for r in block])
+                  )
+              blocks = [(len(v), sum(v)) for _, v in sorted(by_week.items())]
+              if len(blocks) < 3:
+                  return []
+              rng = random.Random(20270102)
+              draws = []
+              for _ in range(5000):
+                  sample = rng.choices(blocks, k=len(blocks))
+                  draws.append(sum(v for _, v in sample) / sum(n for n, _ in sample))
+              draws.sort()
+              return [round(draws[i], 9) for i in (125, 4874)]
+
+
+          def report(label, rows, boot=False):
+              if not rows:
+                  return
+              buckets = defaultdict(list)
+              for r in rows:
+                  buckets[r["key"]].append(r)
+              result = {}
+              for k in ARMS:
+                  flipped = [r for r in rows if r["s"][k] != r["s"]["current"]]
+                  bad = [r for r in flipped if not r["y"]]
+                  rises = [r["s"][k] - r["s"]["current"] for r in bad]
+
+                  def distinct(rs):
+                      return len({r["key"] for r in rs})
+
+                  def switch(y, cut, flipped=flipped, k=k):
+                      return distinct(
+                          [
+                              r
+                              for r in flipped
+                              if r["y"] == y and r["s"]["current"] < cut <= r["s"][k]
+                          ]
+                      )
+
+                  result[k] = [
+                      round(avg([avg([loss(r, k) for r in b]) for b in buckets.values()]), 9),
+                      round(avg([loss(r, k) for r in rows]), 9),
+                      sum(not r["y"] and r["s"][k] >= 60 for r in rows),
+                      sum(r["y"] and r["s"][k] < 60 for r in rows),
+                      sum(not r["y"] and r["s"][k] >= 75 for r in rows),
+                      distinct(flipped),
+                      distinct(bad),
+                      len(flipped),
+                      len(bad),
+                      switch(0, 60),
+                      switch(1, 60),
+                      switch(0, 75),
+                      round(max(rises, default=0), 2),
+                      round(avg(rises), 3),
+                      round(max((r["s"][k] - r["s"]["current"] for r in flipped), default=0), 2),
+                      len({r["key"][0] for r in flipped}),
+                      round(
+                          avg(
+                              [
+                                  sum(loss(r, k) - loss(r, "current") for r in b if not r["y"])
+                                  / len(b)
+                                  for b in buckets.values()
+                              ]
+                          ),
+                          9,
+                      ),
+                  ]
+              size = [
+                  len(rows),
+                  len(buckets),
+                  sum(1 - b[0]["y"] for b in buckets.values()),
+                  len({r["key"][0] for r in rows}),
+              ]
+              emit(label, size, result)
+              if boot:
+                  emit(
+                      label + "_CI",
+                      uncertainty(buckets, "except_ne", "current"),
+                      uncertainty(buckets, "except_both", "current"),
+                      uncertainty(buckets, "except_ne", "except_both"),
+                  )
+
+
+          def evaluate(data, full):
+              filtered, _ = fe.partition_evaluable_predictions(data)
+              stamps = (
+                  "prediction_generated_at",
+                  "published_at",
+                  "weather_valid_at",
+                  "weather_retrieved_at",
+                  "result_recorded_at",
+              )
+              history = prepare(full)
+              dup = {
+                  key
+                  for key, count in Counter((r["date"], r["flight_number"]) for r in full).items()
+                  if count > 1
+              }
+              typed = []
+              ids = set()
+              for row in filtered:
+                  if row["snapshot_id"] in ids or row["model"] != cfg.JMA_MODEL_NAME:
+                      continue
+                  r = {**row, **{k: fe._parse_timestamp(row.get(k)) for k in stamps}}
+                  day, f = r["target_date"], r["flight_number"]
+                  if (
+                      day > END
+                      or (day, f) in dup
+                      or f not in FLIGHTS
+                      or r.get("outcome_state") not in (None, "confirmed")
+                  ):
+                      continue
+                  t, p, v, h, c = (r[k] for k in stamps)
+                  if not all((t, p, v, h)) or not h <= t <= p < v or (c and p >= c):
+                      continue
+                  ids.add(r["snapshot_id"])
+                  typed.append(r)
+              typed.sort(key=lambda r: r["prediction_generated_at"])
+              if not typed:
+                  emit("no_evaluable", len(data), len(filtered))
+                  return
+              emit(
+                  "counts",
+                  len(data),
+                  len(filtered),
+                  len(typed),
+                  str(min(r["target_date"] for r in typed)),
+                  str(max(r["target_date"] for r in typed)),
+              )
+              cache = {}
+              eligible = {}
+              last_t = None
+              for r in typed:
+                  t = r["prediction_generated_at"]
+                  d = r["target_date"]
+                  f = r["flight_number"]
+                  when = t.astimezone(cfg.JST).date()
+                  lead = (d - when).days
+                  if t != last_t:
+                      prior = [
+                          item
+                          for item in history
+                          if item["date"] < when and item["available"] and item["available"] < t
+                      ]
+                      last_t = t
+                  payload = risk._object(r["weather_json"])
+                  w = risk._object(payload.get("weather", payload))
+                  if not valid_wind(w):
+                      continue
+                  info = risk._object(r["factor_breakdown_json"])
+                  storm = (
+                      info.get("typhoon_factor")
+                      if info.get("typhoon_adjustment_status") == "applied"
+                      else 1.0
+                  )
+                  if not valid_number(storm, 1):
+                      continue
+                  # Within a calendar day the eligible history only grows. Cache equal inputs.
+                  key = (when, d, f, storm, len(prior), *(w.get(k) for k in FIELDS))
+                  if key not in cache:
+                      cache[key] = compare(w, prior, storm, lead, f)
+                  scores = cache[key]
+                  if not scores:
+                      continue
+                  eligible[r["snapshot_id"]] = {
+                      "key": (d, f),
+                      "y": r["outcome"],
+                      "s": scores,
+                      "lead": lead,
+                      "first": before_notice(r),
+                      "gap": (r["weather_valid_at"] - r["published_at"]).total_seconds() / 60,
+                      "zone": sector(w["wind_direction"]) if 20 <= w["wind_gusts"] < 21 else None,
+                  }
+              all_rows = list(eligible.values())
+              emit("processed", len(cache), len(all_rows), len(typed) - len(all_rows))
+              usable = [r for r in all_rows if r["first"] and r["gap"] >= 90]
+              for label, rows in [
+                  ("all", all_rows),
+                  ("usable", usable),
+                  ("within18", [r for r in usable if r["gap"] <= 1080]),
+              ]:
+                  report(label, rows, True)
+                  for key in ("NE", "S", "other"):
+                      report(label + "_" + key, [r for r in rows if r["zone"] == key])
+              for label, rows in [
+                  ("early", [r for r in usable if r["key"][0] < CUT]),
+                  ("recent", [r for r in usable if r["key"][0] >= CUT]),
+              ]:
+                  report(label, rows, True)
+                  report(label + "_S", [r for r in rows if r["zone"] == "S"])
+              for a, b in ((0, 0), (1, 1), (2, 3), (4, 6), (7, 11)):
+                  report(f"lead_{a}_{b}", [r for r in usable if a <= r["lead"] <= b])
+              # Single latest published forecast per flight in each window, including prior comparison cohort.
+              with patch.object(risk, "_window_summary", lambda candidates, end: candidates):
+                  for label, subset, end in [
+                      ("ref", typed, PREVIOUS),
+                      ("recent_all", typed, END),
+                      ("clean", [r for r in typed if before_notice(r)], END),
+                      ("oldclean", [r for r in typed if before_notice(r)], PREVIOUS),
+                  ]:
+                      windows = risk.review(subset, full, START, end)["windows"]
+                      for name in (
+                          "before_flight",
+                          "morning",
+                          "evening_before",
+                          "three_days_before",
+                      ):
+                          rows = [
+                              eligible[r["snapshot_id"]]
+                              for r in windows[name]
+                              if r["snapshot_id"] in eligible
+                          ]
+                          report(label + "_" + name, rows, True)
+                          if label in ("clean", "ref"):
+                              for z in ("NE", "S", "other"):
+                                  report(
+                                      label + "_" + name + "_" + z,
+                                      [r for r in rows if r["zone"] == z],
+                                  )
+
+
+          def main():
+              # Two bounded SELECT queries, using only existing tables and a published model.
+              cfg_db = fe.settings()
+              client = fe.bigquery.Client(project=cfg_db["project"], location=cfg_db["location"])
+
+              def read(sql, cap):
+                  job = fe.bigquery.QueryJobConfig(maximum_bytes_billed=cap, use_legacy_sql=False)
+                  return [dict(r.items()) for r in client.query(sql, job_config=job).result()]
+
+              full = read(
+                  f"""
+                  SELECT date,flight_number,status,wind_direction,wind_speed,wind_gusts,
+                      outcome_state,created_at,outcome_observed_at
+                  FROM `{fe.table_path(cfg_db)}`
+                  WHERE date <= DATE '2027-01-02'
+                    AND flight_number IN ('ANA1891','ANA1893','ANA1895')
+                  """,
+                  100_000_000,
+              )
+              rows = read(
+                  f"""
+                  SELECT s.snapshot_id, s.forecast_target_date, s.flight_number, s.model,
+                      s.calculation_status,s.probability,s.factor_breakdown_json,s.weather_json,
+                      s.prediction_generated_at,s.weather_retrieved_at,s.weather_valid_at,
+                      s.provenance_status,p.published_at,p.publication_status,h.status AS outcome_status,
+                      h.outcome_state, COALESCE(h.outcome_observed_at,h.created_at) AS result_recorded_at
+                  FROM `{fe._collection_table_path(fe.PREDICTION_SNAPSHOT_TABLE, cfg_db)}` s
+                  JOIN (
+                      SELECT snapshot_id, publication_status, MIN(published_at) AS published_at
+                      FROM `{fe._collection_table_path(fe.PREDICTION_PUBLICATION_TABLE, cfg_db)}`
+                      WHERE publication_status='published'
+                      GROUP BY snapshot_id, publication_status
+                  ) p ON s.snapshot_id=p.snapshot_id
+                  JOIN `{fe.table_path(cfg_db)}` h
+                    ON h.date=s.forecast_target_date AND h.flight_number=s.flight_number
+                  WHERE s.forecast_target_date <= DATE '2027-01-02'
+                    AND s.model='jma_seamless' AND s.calculation_status='available'
+                    AND s.flight_number IN ('ANA1891','ANA1893','ANA1895')
+                    AND p.published_at < s.weather_valid_at
+                  """,
+                  3_000_000_000,
+              )
+              evaluate(rows, full)
+
+
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as exc:  # noqa: BLE001 -- keep query details and rows out of public logs.
+                  print("Aggregate replay unavailable:", type(exc).__name__)
+                  sys.exit(1)
+          PYTHON
